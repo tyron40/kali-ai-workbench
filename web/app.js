@@ -240,7 +240,7 @@ byId('download').onclick = () => {
 };
 byId('settings').onclick = () => byId('profiles').showModal();
 byId('close').onclick = () => byId('profiles').close();
-byId('reset').onclick = event => {
+byId('newProfile').onclick = event => {
     event.preventDefault();
     resetProfile();
 };
