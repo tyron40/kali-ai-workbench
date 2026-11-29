@@ -19,8 +19,8 @@ Keep the terminal open while using the desktop window. Press Ctrl+C in that term
 ## Save another chatbot API
 
 1. Open **Provider settings**.
-2. Enter a name, API base URL, provider model ID, and API key if required. The server appends `/chat/completions` to the base URL.
-3. Save the profile and select it in **Assistant**. You can edit multiple profiles, switch between them, or delete them.
+2. Choose **OpenAI (API key only)** and paste your API key. Leave the model blank to use GPT-4.1 mini. For a custom OpenAI-compatible provider, enter its base URL and model ID, plus its API key if required.
+3. Save the profile to select it in **Assistant**. You can edit multiple profiles, switch between them, or delete them.
 4. Try “Show me the available disk space on this machine.”
 
 Hosted profiles use OpenAI-compatible Chat Completions. Native endpoints with a different request format require a compatible gateway. Hosted endpoints use HTTPS. Each request sends the current message and task instructions to the selected provider. The server processes each turn independently.

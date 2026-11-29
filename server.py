@@ -23,6 +23,8 @@ WEB = Path(__file__).resolve().parent / "web"
 STATE = Path(os.environ.get("WORKBENCH_STATE", Path.home() / ".local/share/kali-workbench"))
 PORT = int(os.environ.get("WORKBENCH_PORT", "8765"))
 ORIGIN = f"http://127.0.0.1:{PORT}"
+OPENAI_ENDPOINT = "https://api.openai.com/v1"
+OPENAI_MODEL = "gpt-4.1-mini"
 STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
 KEY = STATE / "vault.key"
 try:
@@ -141,7 +143,7 @@ def plan(profile_id, message):
         payload.update(stream=False, format="json", options={"num_predict": 600})
         target = ollama_base(url) + "/api/chat"
     else:
-        target = endpoint(url)
+        target = endpoint(OPENAI_ENDPOINT if kind == "openai" else url)
     request = Request(target, json.dumps(payload).encode(), headers)
     opener = build_opener(NoRedirect(), ProxyHandler({}))
     try:
@@ -355,26 +357,34 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/profile":
             name, url, model, secret = (str(body.get(k, "")).strip()
                                         for k in ("name", "endpoint", "model", "key"))
+            kind = body.get("kind", "compatible")
+            if kind == "openai":
+                name, url, model = name or "OpenAI", OPENAI_ENDPOINT, model or OPENAI_MODEL
             if not name or not model or max(len(name), len(model)) > 120:
                 raise ValueError("Enter a profile name and model.")
-            kind = body.get("kind", "compatible")
             if kind == "ollama":
                 url = ollama_base(url)
                 if model not in ollama_models(url):
                     raise ValueError("Choose a model already installed in Ollama.")
-            elif kind == "compatible":
+            elif kind in {"compatible", "openai"}:
                 endpoint(url)
             else:
                 raise ValueError("Choose a supported provider type.")
             with database() as db:
-                existing = db.execute("SELECT encrypted_key,kind FROM profiles WHERE id=?", (key,)).fetchone()
+                existing = db.execute("SELECT encrypted_key,kind,endpoint FROM profiles WHERE id=?", (key,)).fetchone()
                 if kind == "ollama":
                     secret = ""
-                keep_key = existing and kind == "compatible" and existing[1] == kind and not secret
+                keep_key = existing and kind != "ollama" and existing[1:] == (kind, url) and not secret
+                if kind == "openai" and not (secret or keep_key):
+                    raise ValueError("Enter an OpenAI API key.")
+                if (kind == "compatible" and existing and existing[1:] != (kind, url)
+                        and not secret and VAULT.decrypt(existing[0])):
+                    raise ValueError("Enter an API key for the changed provider or create a new profile.")
                 encrypted = existing[0] if keep_key else VAULT.encrypt(secret.encode())
+                profile_id = key if existing else secrets.token_hex(10)
                 db.execute("INSERT OR REPLACE INTO profiles VALUES (?,?,?,?,?,?)",
-                           (key if existing else secrets.token_hex(10), name, url, model, encrypted, kind))
-            return {}
+                           (profile_id, name, url, model, encrypted, kind))
+            return {"id": profile_id}
         if path == "/api/delete-profile":
             with database() as db:
                 db.execute("DELETE FROM profiles WHERE id=?", (key,))

@@ -185,8 +185,22 @@ async function updateScreen() {
 
 function providerFields() {
     const form = byId('profile');
-    const local = form.elements.namedItem('kind').value === 'ollama';
+    const kind = form.elements.namedItem('kind').value;
+    const local = kind === 'ollama';
+    const preset = kind === 'openai';
+    const name = form.elements.namedItem('name');
+    const model = form.elements.namedItem('model');
+    const key = form.elements.namedItem('key');
+    name.required = model.required = !preset;
+    name.placeholder = preset ? 'OpenAI' : 'My chatbot';
+    model.placeholder = preset ? 'gpt-4.1-mini (default)' : 'Provider model ID';
+    key.required = preset && !form.elements.namedItem('id').value;
+    key.placeholder = form.elements.namedItem('id').value ? 'Leave blank to keep saved key' :
+        (preset ? 'OpenAI API key' : 'API key if required');
     const endpoint = form.elements.namedItem('endpoint');
+    endpoint.disabled = preset;
+    endpoint.required = !preset;
+    byId('endpointLabel').hidden = preset;
     endpoint.placeholder = local ? 'http://127.0.0.1:11434' : 'https://api.example.com/v1';
     if (local && !endpoint.value) endpoint.value = endpoint.placeholder;
     byId('keyLabel').hidden = local;
@@ -229,7 +243,11 @@ byId('reset').onclick = event => {
     event.preventDefault();
     resetProfile();
 };
-byId('profile').elements.namedItem('kind').onchange = providerFields;
+byId('profile').elements.namedItem('kind').onchange = () => {
+    const form = byId('profile');
+    for (const field of ['endpoint', 'model', 'key']) form.elements.namedItem(field).value = '';
+    providerFields();
+};
 byId('discover').onclick = async () => {
     const form = byId('profile');
     const endpoint = form.elements.namedItem('endpoint').value;
@@ -254,8 +272,10 @@ byId('discover').onclick = async () => {
 byId('profile').onsubmit = async event => {
     event.preventDefault();
     try {
-        await request('profile', Object.fromEntries(new FormData(event.currentTarget)));
+        const {id} = await request('profile', Object.fromEntries(new FormData(event.currentTarget)));
         resetProfile();
+        localStorage.setItem('workbench-provider', id);
+        byId('provider').value = id;
         await refresh();
         notify('Profile saved.');
     } catch (error) { notify(error.message); }
@@ -294,4 +314,5 @@ async function boot() {
         if (!byId('profiles').open) refresh().catch(() => {});
     }, 4000);
 }
+resetProfile();
 boot().catch(error => notify(error.message));

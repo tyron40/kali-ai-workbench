@@ -135,6 +135,24 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(self.call("/api/delete-profile", {"id": profile_id})[0], 200)
         self.assertEqual(self.call("/api/state")[1]["profiles"], [])
 
+    def test_openai_key_only_profile(self):
+        self.assertEqual(self.call("/api/profile", {"kind": "openai"})[0], 400)
+        status, saved, _ = self.call("/api/profile", {
+            "kind": "openai", "key": "fake-openai-key", "endpoint": "https://other.example/v1",
+        })
+        self.assertEqual(status, 200)
+        profile_id = saved["id"]
+        self.assertEqual(self.call("/api/state")[1]["profiles"], [
+            [profile_id, "OpenAI", "https://api.openai.com/v1", "gpt-4.1-mini", "openai"]
+        ])
+        self.assertEqual(self.call("/api/profile", {
+            "id": profile_id, "kind": "openai", "name": "My OpenAI",
+        })[0], 200)
+        self.assertEqual(self.call("/api/profile", {
+            "id": profile_id, "kind": "compatible", "name": "Custom",
+            "model": "custom-model", "endpoint": "https://other.example/v1",
+        })[0], 400)
+
     def test_local_model_discovery_and_persistence(self):
         ollama = ThreadingHTTPServer(("127.0.0.1", 0), Ollama)
         threading.Thread(target=ollama.serve_forever, daemon=True).start()
