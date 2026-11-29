@@ -89,13 +89,17 @@ class WorkbenchTest(unittest.TestCase):
         self.addCleanup(process.wait)
         self.addCleanup(lambda: process.terminate() if process.poll() is None else None)
         line = process.stdout.readline()
-        self.assertIn("#key=", line)
+        self.assertIn("/start/", line)
         self.assertEqual(self.call("/api/state", cookie=False)[0], 403)
         if not sign_in:
             return process
-        status, _, headers = self.call("/api/login", {"key": line.strip().split("#key=")[1]})
-        self.assertEqual(status, 200)
+        token = line.strip().rsplit("/", 1)[1]
+        self.assertEqual(self.call("/start/invalid", cookie=False)[0], 403)
+        status, _, headers = self.call("/start/" + token, cookie=False)
+        self.assertEqual(status, 303)
+        self.assertEqual(headers["Location"], "/")
         self.cookie = headers["Set-Cookie"].split(";")[0]
+        self.assertEqual(self.call("/api/state")[0], 200)
         return process
 
     def call(self, path, body=None, cookie=True, origin=None, token=None):

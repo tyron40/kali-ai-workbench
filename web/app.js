@@ -330,4 +330,7 @@ async function boot() {
     }, 4000);
 }
 resetProfile();
-boot().catch(error => notify(error.message));
+boot().catch(error => {
+    setSession(false);
+    notify(error.message);
+});

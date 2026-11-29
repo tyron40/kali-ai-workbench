@@ -37,6 +37,7 @@ VAULT_KEY = KEY.read_bytes()
 VAULT = Fernet(VAULT_KEY)
 LOGIN = secrets.token_urlsafe(32)
 SESSION = hmac.digest(VAULT_KEY, b"kali-workbench/browser-session/v1", "sha256").hex()
+SESSION_COOKIE = f"workbench={SESSION}; HttpOnly; SameSite=Strict; Path=/"
 LOCK = threading.RLock()
 DEVICES = {}
 JOBS = {}
@@ -287,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         return
 
-    def reply(self, code, data, kind="application/json", cookie=None):
+    def reply(self, code, data, kind="application/json", cookie=None, location=None):
         if kind == "application/json":
             data = json.dumps(data).encode()
         self.send_response(code)
@@ -297,6 +298,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'")
+        if location:
+            self.send_header("Location", location)
         if cookie:
             self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(data)))
@@ -312,6 +315,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def get(self):
         url = urlsplit(self.path)
+        if url.path.startswith("/start/"):
+            token = url.path.removeprefix("/start/")
+            if (not self.local() or not token.isascii() or not hmac.compare_digest(token, LOGIN)):
+                return self.reply(403, {"error": "Use the latest Dashboard link from the Kali terminal."})
+            return self.reply(303, {}, cookie=SESSION_COOKIE, location="/")
         page = {"/": "index.html", "/share": "share.html", "/app.js": "app.js",
                 "/share.js": "share.js", "/style.css": "style.css"}.get(url.path)
         if page:
@@ -352,7 +360,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             raise ValueError("Invalid request.")
         if url.path == "/api/login" and secrets.compare_digest(str(body.get("key", "")), LOGIN):
-            return self.reply(200, {}, cookie=f"workbench={SESSION}; HttpOnly; SameSite=Strict; Path=/")
+            return self.reply(200, {}, cookie=SESSION_COOKIE)
         if not self.signed_in():
             return self.reply(403, {"error": "Open the full dashboard link printed in the Kali terminal.", "code": "session_required"})
         return self.reply(200, self.action(url.path, body))
@@ -504,7 +512,7 @@ if __name__ == "__main__":
     launch.add_argument("--open-browser", action="store_true", help="Open the default browser.")
     args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
-        dashboard_url = f"{ORIGIN}/#key={LOGIN}"
+        dashboard_url = f"{ORIGIN}/start/{LOGIN}"
         print(f"Dashboard  {dashboard_url}", flush=True)
         if args.desktop:
             open_desktop(dashboard_url)
