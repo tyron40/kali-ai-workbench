@@ -154,6 +154,21 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("job", result)
 
+    def test_disk_request_runs_with_provider_selected(self):
+        for message in ("disk space", "find the disc space", "do it for me"):
+            status, result, _ = self.call("/api/chat", {
+                "message": message, "id": "unavailable-provider", "previous": "find the disc space",
+            })
+            self.assertEqual(status, 200)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                job = self.call("/api/jobs/" + result["job"])[1]
+                if job["status"] != "running":
+                    break
+                time.sleep(0.03)
+            self.assertEqual(job["status"], "complete")
+            self.assertIn("Filesystem", job["output"])
+
     def test_openai_key_only_profile(self):
         self.assertEqual(self.call("/api/profile", {"kind": "openai"})[0], 400)
         status, saved, _ = self.call("/api/profile", {
@@ -190,7 +205,7 @@ class WorkbenchTest(unittest.TestCase):
         self.process = self.launch()
         profile_id, _, _, _, kind = self.call("/api/state")[1]["profiles"][0]
         self.assertEqual(kind, "ollama")
-        status, result, _ = self.call("/api/chat", {"id": profile_id, "message": "Check disk space"})
+        status, result, _ = self.call("/api/chat", {"id": profile_id, "message": "What does the host storage look like"})
         self.assertEqual(status, 200)
         self.assertEqual(result["reply"], "Checking disk")
         self.assertIn("job", result)

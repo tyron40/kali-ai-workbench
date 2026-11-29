@@ -1,5 +1,6 @@
 const byId = id => document.getElementById(id);
 let job = null;
+let previousRequest = "";
 let device = null;
 let screenUrl = null;
 let noticeTimer;
@@ -117,7 +118,10 @@ async function send(message) {
     bubble('user', message);
     const turn = bubble('assistant', 'Working…');
     try {
-        const data = await request('chat', {message, id: byId('provider').value});
+        const data = await request('chat', {message, previous: previousRequest, id: byId('provider').value});
+        if (!/^(do it|do it for me|run it|run it again)[?.!]*$/i.test(message.trim())) {
+            previousRequest = message;
+        }
         turn.textContent = data.reply;
         if (data.approval) {
             const approve = button('Approve install of ' + data.package, async () => {

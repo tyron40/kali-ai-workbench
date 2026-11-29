@@ -181,8 +181,15 @@ def plan(profile_id, message):
         raise ValueError("The chatbot returned an unreadable task plan.") from None
 
 
-def offline_plan(message):
-    lower = message.strip().lower()
+def local_plan(message):
+    lower = " ".join(message.lower().split()).rstrip("?.!")
+    disk_request = (
+        r"(?:(?:please |can you |could you )?(?:check|find|show|display)(?: me)? (?:the |my |available |free )?)?"
+        r"(?:disk|disc) space(?: usage| available| on (?:this|my) (?:machine|kali|vm))?"
+        r"|how much (?:free |available )?(?:disk|disc) space (?:do i have|is (?:left|available))"
+    )
+    if re.fullmatch(disk_request, lower):
+        return {"reply": "Running the disk space check on this machine.", "action": "disk"}
     for action, phrases in {
         "disk": ("disk", "storage", "disk space"),
         "system": ("system", "system info", "kernel"),
@@ -200,7 +207,10 @@ def offline_plan(message):
     if len(words) == 2 and words[0] in {"package", "install"}:
         return {"reply": f"{words[0].capitalize()} request for {words[1]}.",
                 "action": words[0], "package": words[1]}
-    return {"reply": "Choose a saved chatbot for natural-language requests. "
+    return None
+
+
+OFFLINE_HELP = {"reply": "Choose a saved chatbot for natural-language requests. "
                      "Offline commands include disk space, memory, failed services, "
                      "system warnings, storage devices, network interfaces, uptime, package health, "
                      "package jq, and install jq.", "action": "chat"}
@@ -402,7 +412,14 @@ class Handler(BaseHTTPRequestHandler):
             message = str(body.get("message", "")).strip()
             if not 1 <= len(message) <= 4000:
                 raise ValueError("Enter a message under 4,001 characters.")
-            result = plan(key, message) if key else offline_plan(message)
+            result = local_plan(message)
+            if not result and message.lower().rstrip("?.!") in {"do it", "do it for me", "run it", "run it again"}:
+                prior = str(body.get("previous", ""))[:4000]
+                previous_task = local_plan(prior)
+                if previous_task and previous_task["action"] != "install":
+                    result = previous_task
+            if not result:
+                result = plan(key, message) if key else OFFLINE_HELP
             action = result.get("action", "chat")
             reply = {"reply": result["reply"][:5000]}
             if action == "chat":
