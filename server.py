@@ -115,6 +115,21 @@ def ollama_models(url):
         raise ValueError("Ollama did not return a valid model list.") from None
 
 
+def compatible_model(url, headers):
+    request = Request(url.rstrip("/") + "/models", headers=headers)
+    opener = build_opener(NoRedirect(), ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=10) as response:
+            models = json.loads(response.read(512_000))["data"]
+        for item in models:
+            model = item.get("id")
+            if isinstance(model, str) and model:
+                return model
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    raise ValueError("This provider did not list any models. Edit the profile and enter a Model ID.")
+
+
 def plan(profile_id, message):
     with database() as db:
         row = db.execute("SELECT endpoint,model,encrypted_key,kind FROM profiles WHERE id=?",
@@ -126,6 +141,8 @@ def plan(profile_id, message):
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
+    if not model:
+        model = compatible_model(url, headers)
     instruction = (
         "You are a single-turn desktop support assistant. Return a JSON object with "
         "reply, action, and package string fields. action must be one of chat, "
@@ -361,12 +378,14 @@ class Handler(BaseHTTPRequestHandler):
             kind = body.get("kind") or ("compatible" if url else "openai")
             if kind == "openai":
                 name, url, model = name or "OpenAI", OPENAI_ENDPOINT, model or OPENAI_MODEL
-            if not name or not model or max(len(name), len(model)) > 120:
-                raise ValueError("Enter a profile name and model.")
+            if not name or max(len(name), len(model)) > 120:
+                raise ValueError("Enter a profile name and use at most 120 characters for the name and model.")
             if kind == "ollama":
                 url = ollama_base(url)
-                if model not in ollama_models(url):
-                    raise ValueError("Choose a model already installed in Ollama.")
+                models = ollama_models(url)
+                if not models or (model and model not in models):
+                    raise ValueError("Download or choose a model already installed in Ollama.")
+                model = model or models[0]
             elif kind in {"compatible", "openai"}:
                 endpoint(url)
             else:

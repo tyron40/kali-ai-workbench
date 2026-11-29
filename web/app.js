@@ -191,9 +191,9 @@ function providerFields() {
     const name = form.elements.namedItem('name');
     const model = form.elements.namedItem('model');
     const key = form.elements.namedItem('key');
-    name.required = model.required = !preset;
+    name.required = !preset;
     name.placeholder = preset ? 'OpenAI' : 'My chatbot';
-    model.placeholder = preset ? 'gpt-4.1-mini (default)' : 'Provider model ID';
+    model.placeholder = preset ? 'gpt-4.1-mini (default)' : 'Auto-select a model';
     key.required = preset && !form.elements.namedItem('id').value;
     key.placeholder = form.elements.namedItem('id').value ? 'Leave blank to keep saved key' :
         (preset ? 'OpenAI API key' : 'API key if required');

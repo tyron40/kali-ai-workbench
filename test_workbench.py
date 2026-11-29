@@ -12,6 +12,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class Provider(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path != "/v1/models" or self.headers.get("Authorization") != "Bearer fake-key":
+            self.send_error(400)
+            return
+        body = b'{"data":[{"id":"mock-model"}]}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         message = request["messages"][-1]["content"]
@@ -110,7 +120,7 @@ class WorkbenchTest(unittest.TestCase):
         threading.Thread(target=provider.serve_forever, daemon=True).start()
         self.addCleanup(provider.server_close)
         self.addCleanup(provider.shutdown)
-        profile = {"name": "Mock", "model": "mock-model", "key": "fake-key",
+        profile = {"name": "Mock", "key": "fake-key",
                    "endpoint": f"http://127.0.0.1:{provider.server_port}/v1"}
         self.assertEqual(self.call("/api/profile", profile, origin="http://example.invalid")[0], 403)
         self.assertEqual(self.call("/api/profile", profile)[0], 200)
@@ -165,7 +175,7 @@ class WorkbenchTest(unittest.TestCase):
                          {"models": ["test-local:latest"]})
         profile = {"name": "Local", "kind": "ollama", "endpoint": url, "key": "ignored"}
         self.assertEqual(self.call("/api/profile", {**profile, "model": "remote:latest"})[0], 400)
-        self.assertEqual(self.call("/api/profile", {**profile, "model": "test-local:latest"})[0], 200)
+        self.assertEqual(self.call("/api/profile", profile)[0], 200)
         self.process.terminate()
         self.process.wait()
         self.process = self.launch()

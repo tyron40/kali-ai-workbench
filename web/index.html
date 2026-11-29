@@ -26,7 +26,7 @@
 <div class="body"><p>Connect with an OpenAI API key, use a local Ollama model, or add a custom provider.</p><ul id="profileList" class="records"></ul>
 <form id="profile"><input type="hidden" name="id"><label>Provider type<select name="kind"><option value="openai">OpenAI (API key only)</option><option value="compatible">Custom OpenAI-compatible API</option><option value="ollama">Local Ollama</option></select></label><label>Profile name<input name="name" required maxlength="120" placeholder="My chatbot"></label>
 <label id="endpointLabel" hidden><span id="endpointCaption">Custom API base URL</span><input name="endpoint" type="url" disabled placeholder="https://api.example.com/v1"></label>
-<label>Model ID<input name="model" required maxlength="120" placeholder="Provider model ID" list="localModels"></label><datalist id="localModels"></datalist><button type="button" id="discover" class="quiet" hidden>Find installed models</button><p id="modelStatus" aria-live="polite" hidden></p>
+<label>Model ID (optional)<input name="model" maxlength="120" placeholder="Provider model ID" list="localModels"></label><datalist id="localModels"></datalist><button type="button" id="discover" class="quiet" hidden>Find installed models</button><p id="modelStatus" aria-live="polite" hidden></p>
 <label id="keyLabel">API key<input name="key" type="password" autocomplete="new-password" placeholder="Optional for local providers"></label>
 <div class="actions"><button>Save profile</button><button type="reset" id="reset" class="quiet">New profile</button></div></form></div></dialog>
 <div id="notice" role="status" hidden></div>
