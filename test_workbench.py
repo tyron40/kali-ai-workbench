@@ -77,41 +77,33 @@ class WorkbenchTest(unittest.TestCase):
         with socket.socket() as port:
             port.bind(("127.0.0.1", 0))
             self.port = port.getsockname()[1]
+        with socket.socket() as port:
+            port.bind(("127.0.0.1", 0))
+            self.share_port = port.getsockname()[1]
         self.origin = f"http://127.0.0.1:{self.port}"
-        self.env = dict(os.environ, WORKBENCH_PORT=str(self.port), WORKBENCH_STATE=directory.name)
-        self.cookie = ""
+        self.env = dict(os.environ, WORKBENCH_PORT=str(self.port),
+                        WORKBENCH_SHARE_PORT=str(self.share_port), WORKBENCH_STATE=directory.name)
         self.process = self.launch()
 
-    def launch(self, sign_in=True):
+    def launch(self):
         process = subprocess.Popen([sys.executable, "server.py"], stdout=subprocess.PIPE,
                                    text=True, env=self.env)
         self.addCleanup(process.stdout.close)
         self.addCleanup(process.wait)
         self.addCleanup(lambda: process.terminate() if process.poll() is None else None)
-        line = process.stdout.readline()
-        self.assertIn("/start/", line)
-        self.assertEqual(self.call("/api/state", cookie=False)[0], 403)
-        if not sign_in:
-            return process
-        token = line.strip().rsplit("/", 1)[1]
-        self.assertEqual(self.call("/start/invalid", cookie=False)[0], 403)
-        status, _, headers = self.call("/start/" + token, cookie=False)
-        self.assertEqual(status, 303)
-        self.assertEqual(headers["Location"], "/")
-        self.cookie = headers["Set-Cookie"].split(";")[0]
-        self.assertEqual(self.call("/api/state")[0], 200)
+        self.assertEqual(process.stdout.readline().strip(), "Dashboard  " + self.origin + "/")
         return process
 
-    def call(self, path, body=None, cookie=True, origin=None, token=None):
+    def call(self, path, body=None, origin=None, token=None, sharing=False, host=None):
         headers = {"Origin": origin or self.origin}
-        if cookie and self.cookie:
-            headers["Cookie"] = self.cookie
+        if host:
+            headers["Host"] = host
         if token:
             headers["Authorization"] = "Bearer " + token
         if isinstance(body, dict):
             body = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        conn = HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn = HTTPConnection("127.0.0.1", self.share_port if sharing else self.port, timeout=5)
         try:
             conn.request("POST" if body is not None else "GET", path, body, headers)
             response = conn.getresponse()
@@ -151,12 +143,13 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(self.call("/api/delete-profile", {"id": profile_id})[0], 200)
         self.assertEqual(self.call("/api/state")[1]["profiles"], [])
 
-    def test_browser_session_survives_restart(self):
-        self.process.terminate()
-        self.process.wait()
-        self.process = self.launch(sign_in=False)
-        self.assertEqual(self.call("/api/state", cookie=False)[1]["code"], "session_required")
+    def test_dashboard_works_without_sign_in(self):
+        status, page, headers = self.call("/")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"inert", page)
+        self.assertNotIn("Set-Cookie", headers)
         self.assertEqual(self.call("/api/state")[0], 200)
+        self.assertEqual(self.call("/api/state", host="example.invalid")[0], 403)
         status, result, _ = self.call("/api/chat", {"message": "memory"})
         self.assertEqual(status, 200)
         self.assertIn("job", result)
@@ -208,11 +201,14 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(status, 200)
         frame = b"\xff\xd8frame\xff\xd9"
         screen = "/api/screen/" + pair["id"]
-        self.assertEqual(self.call("/api/share", frame, token="invalid")[0], 403)
-        self.assertEqual(self.call("/api/share", frame, token=pair["code"], cookie=False)[0], 200)
-        self.assertEqual(self.call(screen, cookie=False)[0], 403)
+        self.assertEqual(self.call("/api/state", sharing=True)[0], 404)
+        self.assertEqual(self.call("/api/chat", {"message": "memory"}, sharing=True)[0], 404)
+        self.assertEqual(self.call("/api/share", frame, token="invalid", sharing=True)[0], 403)
+        code = pair["url"].split("#code=")[1]
+        self.assertEqual(self.call("/api/share", frame, token=code, sharing=True)[0], 200)
+        self.assertEqual(self.call(screen, sharing=True)[0], 404)
         self.assertEqual(self.call(screen)[1], frame)
-        self.assertEqual(self.call("/api/share", b"", token=pair["code"])[0], 200)
+        self.assertEqual(self.call("/api/share", b"", token=code, sharing=True)[0], 200)
         self.assertEqual(self.call(screen)[0], 404)
         self.assertEqual(self.call("/api/revoke", {"id": pair["id"]})[0], 200)
-        self.assertEqual(self.call("/api/share", frame, token=pair["code"])[0], 403)
+        self.assertEqual(self.call("/api/share", frame, token=code, sharing=True)[0], 403)

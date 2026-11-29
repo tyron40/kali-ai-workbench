@@ -14,7 +14,7 @@ The launcher creates a local Python environment, installs the dependency on firs
 
 Install the desktop prerequisites with `sudo apt install git python3-venv chromium` if they are missing. Run the launcher as your regular Kali user from a terminal inside the graphical desktop. Use `./start.sh --open-browser` to launch it in your default browser. For future launches, run `cd ~/kali-ai-workbench && ./start.sh`. To update an existing download, run `git pull --ff-only` from inside the project folder.
 
-Keep the terminal open while using the desktop window. Press Ctrl+C in that terminal to stop the backend. You can also open the printed dashboard URL manually. If your browser is on the Windows host, forward port 8765 with the SSH command below and open the same URL there. Keep the startup URL private. Restarting the server clears device pairings, pending approvals, and task output. A browser that still has its sign-in cookie can reconnect after a restart. A new browser session needs the full startup link. Profiles and audit entries survive restarts.
+Keep the terminal open while using the desktop window. Press Ctrl+C in that terminal to stop the backend. The dashboard opens directly at `http://127.0.0.1:8765/` without a sign-in. The dashboard port grants local access to the Workbench, so keep it on loopback and use only the separate screen-sharing port for sharing PCs. Restarting the server clears device pairings, pending approvals, and task output. Profiles and audit entries survive restarts.
 
 ## Save another chatbot API
 
@@ -65,7 +65,7 @@ Offline mode uses the phrases above directly. A saved provider can interpret nat
 The Workbench server listens only on loopback. Enable an authenticated SSH service on the Kali VM and use a network where the PC can reach that service, such as VMware host-only networking. On the sharing PC, open PowerShell or Terminal and keep this connection running, replacing the username and VM address.
 
 ```sh
-ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 kali@KALI_VM_IP
+ssh -N -L 127.0.0.1:8766:127.0.0.1:8766 kali@KALI_VM_IP
 ```
 
 1. In the dashboard, enter the PC name and click **Create pairing link**.
@@ -84,4 +84,4 @@ For interactive keyboard and mouse control, enter an optional URL to an already 
 - `requirements.txt` contains the vault dependency.
 - `test_workbench.py` exercises the HTTP API with a fake chatbot and disposable state directory.
 
-Run the verification suite from the project root with `.venv/bin/python -m unittest -v`. To change the operator port or state directory, set `WORKBENCH_PORT` or `WORKBENCH_STATE` before startup. The Workbench is designed as a single-operator local application.
+Run the verification suite from the project root with `.venv/bin/python -m unittest -v`. To change the operator port or state directory, set `WORKBENCH_PORT`, `WORKBENCH_SHARE_PORT`, or `WORKBENCH_STATE` before startup. The Workbench is designed as a single-operator local application.

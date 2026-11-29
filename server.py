@@ -1,5 +1,4 @@
 import argparse
-import hmac
 import json
 import os
 import re
@@ -22,6 +21,7 @@ from cryptography.fernet import Fernet
 WEB = Path(__file__).resolve().parent / "web"
 STATE = Path(os.environ.get("WORKBENCH_STATE", Path.home() / ".local/share/kali-workbench"))
 PORT = int(os.environ.get("WORKBENCH_PORT", "8765"))
+SHARE_PORT = int(os.environ.get("WORKBENCH_SHARE_PORT", str(PORT + 1)))
 ORIGIN = f"http://127.0.0.1:{PORT}"
 OPENAI_ENDPOINT = "https://api.openai.com/v1"
 OPENAI_MODEL = "gpt-4.1-mini"
@@ -33,11 +33,7 @@ try:
         key.write(Fernet.generate_key())
 except FileExistsError:
     pass
-VAULT_KEY = KEY.read_bytes()
-VAULT = Fernet(VAULT_KEY)
-LOGIN = secrets.token_urlsafe(32)
-SESSION = hmac.digest(VAULT_KEY, b"kali-workbench/browser-session/v1", "sha256").hex()
-SESSION_COOKIE = f"workbench={SESSION}; HttpOnly; SameSite=Strict; Path=/"
+VAULT = Fernet(KEY.read_bytes())
 LOCK = threading.RLock()
 DEVICES = {}
 JOBS = {}
@@ -288,7 +284,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         return
 
-    def reply(self, code, data, kind="application/json", cookie=None, location=None):
+    def reply(self, code, data, kind="application/json"):
         if kind == "application/json":
             data = json.dumps(data).encode()
         self.send_response(code)
@@ -298,10 +294,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'")
-        if location:
-            self.send_header("Location", location)
-        if cookie:
-            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -309,24 +301,17 @@ class Handler(BaseHTTPRequestHandler):
     def local(self):
         return self.headers.get("Host") == f"127.0.0.1:{PORT}"
 
-    def signed_in(self):
-        return any(hmac.compare_digest(part.strip(), "workbench=" + SESSION)
-                   for part in self.headers.get("Cookie", "").split(";"))
+    def static(self, page):
+        mime = {"html": "text/html", "js": "text/javascript", "css": "text/css"}
+        return self.reply(200, (WEB / page).read_bytes(), mime[page.split(".")[-1]])
 
     def get(self):
+        if not self.local():
+            return self.reply(403, {"error": "Use the local dashboard."})
         url = urlsplit(self.path)
-        if url.path.startswith("/start/"):
-            token = url.path.removeprefix("/start/")
-            if (not self.local() or not token.isascii() or not hmac.compare_digest(token, LOGIN)):
-                return self.reply(403, {"error": "Use the latest Dashboard link from the Kali terminal."})
-            return self.reply(303, {}, cookie=SESSION_COOKIE, location="/")
-        page = {"/": "index.html", "/share": "share.html", "/app.js": "app.js",
-                "/share.js": "share.js", "/style.css": "style.css"}.get(url.path)
+        page = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}.get(url.path)
         if page:
-            mime = {"html": "text/html", "js": "text/javascript", "css": "text/css"}
-            return self.reply(200, (WEB / page).read_bytes(), mime[page.split(".")[-1]])
-        if not self.local() or not self.signed_in():
-            return self.reply(403, {"error": "Open the full dashboard link printed in the Kali terminal.", "code": "session_required"})
+            return self.static(page)
         if url.path == "/api/state":
             with database() as db:
                 profiles = db.execute("SELECT id,name,endpoint,model,kind FROM profiles ORDER BY name").fetchall()
@@ -346,24 +331,19 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(200, item["frame"], "image/jpeg")
         return self.reply(404, {"error": "Result unavailable."})
 
-    def post(self):
-        url = urlsplit(self.path)
+    def read_body(self):
         size = int(self.headers.get("Content-Length", "0"))
         if not 0 <= size <= 850_000:
-            return self.reply(413, {"error": "Request too large."})
-        raw = self.rfile.read(size)
-        if url.path == "/api/share":
-            return self.upload(raw)
+            raise ValueError("Request too large.")
+        return self.rfile.read(size)
+
+    def post(self):
         if not self.local() or self.headers.get("Origin") != ORIGIN:
             return self.reply(403, {"error": "Use the local dashboard."})
-        body = json.loads(raw)
+        body = json.loads(self.read_body())
         if not isinstance(body, dict):
             raise ValueError("Invalid request.")
-        if url.path == "/api/login" and secrets.compare_digest(str(body.get("key", "")), LOGIN):
-            return self.reply(200, {}, cookie=SESSION_COOKIE)
-        if not self.signed_in():
-            return self.reply(403, {"error": "Open the full dashboard link printed in the Kali terminal.", "code": "session_required"})
-        return self.reply(200, self.action(url.path, body))
+        return self.reply(200, self.action(urlsplit(self.path).path, body))
 
     def upload(self, raw):
         auth = self.headers.get("Authorization", "")
@@ -469,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
                 key, token = secrets.token_hex(10), secrets.token_urlsafe(32)
                 DEVICES[key] = {"name": name, "desktop": desktop, "active": True, "token": token, "seen": 0, "frame": b""}
             audit("pairing created", name)
-            return {"id": key, "code": key + "." + token}
+            return {"id": key, "url": f"http://127.0.0.1:{SHARE_PORT}/share#code={key}.{token}"}
         if path == "/api/revoke":
             with LOCK:
                 d = DEVICES.pop(key, None)
@@ -486,6 +466,23 @@ class Handler(BaseHTTPRequestHandler):
             self.post()
         except (ValueError, KeyError) as exc:
             self.reply(400, {"error": str(exc)})
+
+
+class ShareHandler(Handler):
+    def local(self):
+        return self.headers.get("Host") == f"127.0.0.1:{SHARE_PORT}"
+
+    def get(self):
+        page = {"/share": "share.html", "/share.js": "share.js",
+                "/style.css": "style.css"}.get(urlsplit(self.path).path)
+        if not self.local() or not page:
+            return self.reply(404, {"error": "Screen sharing page unavailable."})
+        return self.static(page)
+
+    def post(self):
+        if not self.local() or urlsplit(self.path).path != "/api/share":
+            return self.reply(404, {"error": "Screen sharing endpoint unavailable."})
+        return self.upload(self.read_body())
 
 
 def open_desktop(url):
@@ -511,8 +508,10 @@ if __name__ == "__main__":
     launch.add_argument("--desktop", action="store_true", help="Open a dedicated app window in Kali.")
     launch.add_argument("--open-browser", action="store_true", help="Open the default browser.")
     args = parser.parse_args()
-    with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
-        dashboard_url = f"{ORIGIN}/start/{LOGIN}"
+    with (ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server,
+          ThreadingHTTPServer(("127.0.0.1", SHARE_PORT), ShareHandler) as sharing):
+        threading.Thread(target=sharing.serve_forever, daemon=True).start()
+        dashboard_url = ORIGIN + "/"
         print(f"Dashboard  {dashboard_url}", flush=True)
         if args.desktop:
             open_desktop(dashboard_url)

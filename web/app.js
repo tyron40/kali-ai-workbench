@@ -10,10 +10,7 @@ async function request(path, body) {
     };
     const response = await fetch('/api/' + path, options);
     const result = await response.json();
-    if (!response.ok) {
-        if (result.code === 'session_required') setSession(false);
-        throw new Error(result.error);
-    }
+    if (!response.ok) throw new Error(result.error);
     return result;
 }
 
@@ -288,7 +285,7 @@ byId('pair').onsubmit = async event => {
     event.preventDefault();
     try {
         const data = await request('pair', {name: byId('deviceName').value, desktop: byId('desktop').value});
-        byId('link').value = location.origin + '/share#code=' + data.code;
+        byId('link').value = data.url;
         byId('link').dataset.id = data.id;
         byId('invite').hidden = false;
         byId('deviceName').value = '';
@@ -299,24 +296,8 @@ byId('pair').onsubmit = async event => {
 byId('copy').onclick = () => navigator.clipboard.writeText(byId('link').value)
     .then(() => notify('Pairing link copied.')).catch(() => byId('link').select());
 
-function setSession(ready) {
-    document.querySelector('main').inert = !ready;
-    byId('settings').disabled = !ready;
-    byId('sessionError').hidden = ready;
-}
-
 async function boot() {
-    const key = new URLSearchParams(location.hash.slice(1)).get('key');
-    if (key) {
-        try {
-            await request('login', {key});
-        } catch (error) {
-            if (byId('sessionError').hidden) throw error;
-        }
-        history.replaceState(null, '', '/');
-    }
     await refresh();
-    setSession(true);
     const poll = async () => {
         try {
             await updateJob();
@@ -330,7 +311,4 @@ async function boot() {
     }, 4000);
 }
 resetProfile();
-boot().catch(error => {
-    setSession(false);
-    notify(error.message);
-});
+boot().catch(error => notify(error.message));
