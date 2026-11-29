@@ -1,0 +1,126 @@
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class Provider(BaseHTTPRequestHandler):
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        message = request["messages"][-1]["content"]
+        action, package = {
+            "check": ("disk", ""),
+            "invalid": ("shell", ""),
+            "install": ("install", "jq"),
+        }[message]
+        if (self.path != "/v1/chat/completions" or request["model"] != "mock-model"
+                or self.headers.get("Authorization") != "Bearer fake-key"):
+            self.send_error(400)
+            return
+        result = {"reply": "Mock response", "action": action, "package": package}
+        body = json.dumps({"choices": [{"message": {"content": json.dumps(result)}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+class WorkbenchTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        with socket.socket() as port:
+            port.bind(("127.0.0.1", 0))
+            self.port = port.getsockname()[1]
+        self.origin = f"http://127.0.0.1:{self.port}"
+        self.env = dict(os.environ, WORKBENCH_PORT=str(self.port), WORKBENCH_STATE=directory.name)
+        self.cookie = ""
+        self.launch()
+
+    def launch(self):
+        process = subprocess.Popen([sys.executable, "server.py"], stdout=subprocess.PIPE,
+                                   text=True, env=self.env)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(lambda: process.terminate() if process.poll() is None else None)
+        line = process.stdout.readline()
+        self.assertIn("#key=", line)
+        self.assertEqual(self.call("/api/state", cookie=False)[0], 403)
+        status, _, headers = self.call("/api/login", {"key": line.strip().split("#key=")[1]})
+        self.assertEqual(status, 200)
+        self.cookie = headers["Set-Cookie"].split(";")[0]
+        return process
+
+    def call(self, path, body=None, cookie=True, origin=None, token=None):
+        headers = {"Origin": origin or self.origin}
+        if cookie and self.cookie:
+            headers["Cookie"] = self.cookie
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        if isinstance(body, dict):
+            body = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=5)
+        try:
+            conn.request("POST" if body is not None else "GET", path, body, headers)
+            response = conn.getresponse()
+            raw = response.read()
+            data = json.loads(raw) if response.getheader("Content-Type") == "application/json" else raw
+            return response.status, data, dict(response.getheaders())
+        finally:
+            conn.close()
+
+    def test_provider_and_task(self):
+        provider = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+        threading.Thread(target=provider.serve_forever, daemon=True).start()
+        self.addCleanup(provider.server_close)
+        self.addCleanup(provider.shutdown)
+        profile = {"name": "Mock", "model": "mock-model", "key": "fake-key",
+                   "endpoint": f"http://127.0.0.1:{provider.server_port}/v1"}
+        self.assertEqual(self.call("/api/profile", profile, origin="http://example.invalid")[0], 403)
+        self.assertEqual(self.call("/api/profile", profile)[0], 200)
+        state = self.call("/api/state")[1]
+        self.assertNotIn("fake-key", json.dumps(state))
+        profile_id = state["profiles"][0][0]
+        status, task, _ = self.call("/api/chat", {"message": "check", "id": profile_id})
+        self.assertEqual(status, 200)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            result = self.call("/api/jobs/" + task["job"])[1]
+            if result["status"] != "running":
+                break
+            time.sleep(0.03)
+        self.assertEqual(result["status"], "complete")
+        self.assertIn("Filesystem", result["output"])
+        self.assertEqual(self.call("/api/chat", {"message": "invalid", "id": profile_id})[0], 400)
+        approval = self.call("/api/chat", {"message": "install", "id": profile_id})[1]
+        self.assertIn("approval", approval)
+        self.assertNotIn("job", approval)
+        self.assertEqual(approval["package"], "jq")
+        self.assertEqual(self.call("/api/delete-profile", {"id": profile_id})[0], 200)
+        self.assertEqual(self.call("/api/state")[1]["profiles"], [])
+
+    def test_screen_stop_and_revoke(self):
+        status, pair, _ = self.call("/api/pair", {"name": "Desktop",
+                                               "desktop": "https://desk.example/vnc.html"})
+        self.assertEqual(status, 200)
+        frame = b"\xff\xd8frame\xff\xd9"
+        screen = "/api/screen/" + pair["id"]
+        self.assertEqual(self.call("/api/share", frame, token="invalid")[0], 403)
+        self.assertEqual(self.call("/api/share", frame, token=pair["code"], cookie=False)[0], 200)
+        self.assertEqual(self.call(screen, cookie=False)[0], 403)
+        self.assertEqual(self.call(screen)[1], frame)
+        self.assertEqual(self.call("/api/share", b"", token=pair["code"])[0], 200)
+        self.assertEqual(self.call(screen)[0], 404)
+        self.assertEqual(self.call("/api/revoke", {"id": pair["id"]})[0], 200)
+        self.assertEqual(self.call("/api/share", frame, token=pair["code"])[0], 403)

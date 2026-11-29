@@ -1,0 +1,398 @@
+import hmac
+import json
+import os
+import re
+import secrets
+import signal
+import sqlite3
+import subprocess
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
+
+from cryptography.fernet import Fernet
+
+WEB = Path(__file__).resolve().parent / "web"
+STATE = Path(os.environ.get("WORKBENCH_STATE", Path.home() / ".local/share/kali-workbench"))
+PORT = int(os.environ.get("WORKBENCH_PORT", "8765"))
+ORIGIN = f"http://127.0.0.1:{PORT}"
+STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+KEY = STATE / "vault.key"
+try:
+    with os.fdopen(os.open(KEY, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as key:
+        key.write(Fernet.generate_key())
+except FileExistsError:
+    pass
+VAULT = Fernet(KEY.read_bytes())
+LOGIN = secrets.token_urlsafe(32)
+SESSION = secrets.token_urlsafe(32)
+LOCK = threading.RLock()
+DEVICES = {}
+JOBS = {}
+APPROVALS = {}
+PACKAGE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,79}")
+TOOLS = {
+    "system": ("uname", "-a"),
+    "disk": ("df", "-h"),
+    "memory": ("free", "-h"),
+    "services": ("systemctl", "--failed", "--no-pager", "--plain"),
+    "logs": ("journalctl", "-p", "warning", "-n", "35", "--no-pager"),
+    "package": ("apt-cache", "policy"),
+    "install": ("sudo", "-n", "apt-get", "install", "-y", "--"),
+}
+INSTALLABLE = frozenset({"htop", "tree", "jq", "ripgrep", "tmux", "nano", "vim", "curl", "git"})
+
+
+def database():
+    return sqlite3.connect(STATE / "workbench.db")
+
+
+with database() as db:
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS profiles
+      (id TEXT PRIMARY KEY, name TEXT, endpoint TEXT, model TEXT, encrypted_key BLOB);
+    CREATE TABLE IF NOT EXISTS audit
+      (id INTEGER PRIMARY KEY, time INTEGER, action TEXT, detail TEXT);
+    """)
+
+
+def audit(action, detail):
+    with database() as db:
+        db.execute("INSERT INTO audit(time,action,detail) VALUES (?,?,?)",
+                   (int(time.time()), action, detail))
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def endpoint(raw):
+    url = urlsplit(raw)
+    local = url.hostname in {"127.0.0.1", "::1", "localhost"}
+    if (not url.hostname or url.username is not None or url.query or url.fragment
+            or (url.scheme != "https" and not (local and url.scheme == "http"))):
+        raise ValueError("Enter an HTTPS API base URL or a local HTTP endpoint.")
+    return raw.rstrip("/") + "/chat/completions"
+
+
+def plan(profile_id, message):
+    with database() as db:
+        row = db.execute("SELECT endpoint,model,encrypted_key FROM profiles WHERE id=?",
+                         (profile_id,)).fetchone()
+    if not row:
+        raise ValueError("Choose a saved chatbot profile.")
+    url, model, encrypted = row
+    key = VAULT.decrypt(encrypted).decode()
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    instruction = (
+        "You are a single-turn desktop support assistant. Return a JSON object with "
+        "reply, action, and package string fields. action must be one of chat, "
+        "system, disk, memory, services, logs, package, install. Use chat to answer "
+        "questions, and choose a tool only for an explicit routine maintenance "
+        "request for this Kali machine. package takes a single Debian package name. "
+        "For install the supported packages are: " + ", ".join(sorted(INSTALLABLE)) +
+        ". Never supply commands, flags, or paths for execution."
+    )
+    payload = {"model": model, "messages": [
+        {"role": "system", "content": instruction},
+        {"role": "user", "content": message},
+    ]}
+    request = Request(endpoint(url), json.dumps(payload).encode(), headers)
+    opener = build_opener(NoRedirect(), ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=25) as response:
+            raw = json.loads(response.read(512_000))
+        content = raw["choices"][0]["message"]["content"].strip()
+        if content.startswith("```") and content.endswith("```"):
+            content = content.split("\n", 1)[1][:-3].strip()
+        result = json.loads(content)
+        if not isinstance(result, dict) or not isinstance(result.get("reply"), str):
+            raise ValueError
+        return result
+    except HTTPError as exc:
+        raise ValueError(f"Chatbot provider returned HTTP {exc.code}.") from None
+    except (URLError, OSError):
+        raise ValueError("Could not reach the chatbot provider.") from None
+    except (ValueError, KeyError, AttributeError, IndexError, TypeError):
+        raise ValueError("The chatbot returned an unreadable task plan.") from None
+
+
+def offline_plan(message):
+    lower = message.strip().lower()
+    for action, phrases in {
+        "disk": ("disk", "storage", "disk space"),
+        "system": ("system", "system info", "kernel"),
+        "memory": ("memory", "ram"),
+        "services": ("services", "failed services"),
+        "logs": ("logs", "system warnings"),
+    }.items():
+        if lower in phrases:
+            return {"reply": f"Checking {action} on this machine.", "action": action}
+    words = lower.split()
+    if len(words) == 2 and words[0] in {"package", "install"}:
+        return {"reply": f"{words[0].capitalize()} request for {words[1]}.",
+                "action": words[0], "package": words[1]}
+    return {"reply": "Choose a saved chatbot for natural-language requests. "
+                     "Offline commands include disk space, memory, failed services, "
+                     "system warnings, package jq, and install jq.", "action": "chat"}
+
+
+def command(action, package):
+    if not isinstance(action, str) or action not in TOOLS:
+        raise ValueError("This task is outside the supported maintenance actions.")
+    if action in {"package", "install"}:
+        if not isinstance(package, str) or not PACKAGE.fullmatch(package):
+            raise ValueError("Enter a single package name.")
+        if action == "install" and package not in INSTALLABLE:
+            raise ValueError("That package is outside the supported install list.")
+        return (*TOOLS[action], package)
+    return TOOLS[action]
+
+
+def stop(job):
+    process = job.get("process")
+    if process and process.poll() is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def execute(job, argv):
+    import tempfile
+
+    output = ""
+    status = "failed"
+    try:
+        with tempfile.TemporaryFile() as log:
+            with LOCK:
+                if job["cancel"]:
+                    return
+                process = subprocess.Popen(argv, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
+                                           start_new_session=True,
+                                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+                                                "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"})
+                job["process"] = process
+            try:
+                status = "complete" if process.wait(timeout=None if job["action"] == "install" else 120) == 0 else "failed"
+            except subprocess.TimeoutExpired:
+                stop(job)
+                process.wait()
+                status = "timed out"
+            log.seek(0)
+            output = log.read(64_000).decode(errors="replace")
+            if log.read(1):
+                output += "\n[Output truncated]"
+    except OSError:
+        output = "This maintenance command is unavailable on this machine."
+    finally:
+        with LOCK:
+            job.update(status="stopped" if job["cancel"] else status, output=output)
+            audit("task finished", f'{job["action"]} · {job["status"]}')
+
+
+def start(action, argv):
+    with LOCK:
+        if any(job["status"] == "running" for job in JOBS.values()):
+            raise ValueError("A task is already running.")
+        if len(JOBS) >= 50:
+            del JOBS[next(iter(JOBS))]
+        job_id = secrets.token_hex(10)
+        job = {"action": action, "status": "running", "output": "", "cancel": False}
+        JOBS[job_id] = job
+        audit("task started", action)
+        threading.Thread(target=execute, args=(job, argv), daemon=True).start()
+        return job_id
+
+
+def device_state(device):
+    if not device["active"]:
+        return "revoked"
+    return "sharing" if time.time() - device["seen"] < 8 else "waiting"
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        return
+
+    def reply(self, code, data, kind="application/json", cookie=None):
+        if kind == "application/json":
+            data = json.dumps(data).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def local(self):
+        return self.headers.get("Host") == f"127.0.0.1:{PORT}"
+
+    def signed_in(self):
+        return any(hmac.compare_digest(part.strip(), "workbench=" + SESSION)
+                   for part in self.headers.get("Cookie", "").split(";"))
+
+    def get(self):
+        url = urlsplit(self.path)
+        page = {"/": "index.html", "/share": "share.html", "/app.js": "app.js",
+                "/share.js": "share.js", "/style.css": "style.css"}.get(url.path)
+        if page:
+            mime = {"html": "text/html", "js": "text/javascript", "css": "text/css"}
+            return self.reply(200, (WEB / page).read_bytes(), mime[page.split(".")[-1]])
+        if not self.local() or not self.signed_in():
+            return self.reply(403, {"error": "Open the dashboard using its startup link."})
+        if url.path == "/api/state":
+            with database() as db:
+                profiles = db.execute("SELECT id,name,endpoint,model FROM profiles ORDER BY name").fetchall()
+                events = db.execute("SELECT time,action,detail FROM audit ORDER BY id DESC LIMIT 30").fetchall()
+            with LOCK:
+                devices = [{"id": key, "name": d["name"], "status": device_state(d), "desktop": d["desktop"]}
+                           for key, d in DEVICES.items()]
+            return self.reply(200, {"profiles": profiles, "events": events, "devices": devices})
+        match = re.fullmatch(r"/api/(jobs|screen)/([0-9a-f]{20})", url.path)
+        if match:
+            kind, key = match.groups()
+            with LOCK:
+                item = (JOBS if kind == "jobs" else DEVICES).get(key)
+                if item and kind == "jobs":
+                    return self.reply(200, {k: item[k] for k in ("action", "status", "output")})
+                if item and device_state(item) == "sharing" and item["frame"]:
+                    return self.reply(200, item["frame"], "image/jpeg")
+        return self.reply(404, {"error": "Result unavailable."})
+
+    def post(self):
+        url = urlsplit(self.path)
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 <= size <= 850_000:
+            return self.reply(413, {"error": "Request too large."})
+        raw = self.rfile.read(size)
+        if url.path == "/api/share":
+            return self.upload(raw)
+        if not self.local() or self.headers.get("Origin") != ORIGIN:
+            return self.reply(403, {"error": "Use the local dashboard."})
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            raise ValueError("Invalid request.")
+        if url.path == "/api/login" and secrets.compare_digest(str(body.get("key", "")), LOGIN):
+            return self.reply(200, {}, cookie=f"workbench={SESSION}; HttpOnly; SameSite=Strict; Path=/")
+        if not self.signed_in():
+            return self.reply(403, {"error": "Open the dashboard using its startup link."})
+        return self.reply(200, self.action(url.path, body))
+
+    def upload(self, raw):
+        auth = self.headers.get("Authorization", "")
+        key, _, token = auth.removeprefix("Bearer ").partition(".")
+        with LOCK:
+            d = DEVICES.get(key)
+            if not d or not d["active"] or not secrets.compare_digest(d["token"], token):
+                return self.reply(403, {"error": "Pairing is unavailable."})
+            if raw and not (raw.startswith(b"\xff\xd8") and raw.endswith(b"\xff\xd9")):
+                raise ValueError("Invalid screen frame.")
+            d.update(frame=raw, seen=time.time() if raw else 0)
+        return self.reply(200, {})
+
+    def action(self, path, body):
+        key = str(body.get("id", ""))
+        if path == "/api/profile":
+            name, url, model, secret = (str(body.get(k, "")).strip()
+                                        for k in ("name", "endpoint", "model", "key"))
+            if not name or not model or max(len(name), len(model)) > 120:
+                raise ValueError("Enter a profile name and model.")
+            endpoint(url)
+            with database() as db:
+                existing = db.execute("SELECT encrypted_key FROM profiles WHERE id=?", (key,)).fetchone()
+                encrypted = existing[0] if existing and not secret else VAULT.encrypt(secret.encode())
+                db.execute("INSERT OR REPLACE INTO profiles VALUES (?,?,?,?,?)",
+                           (key if existing else secrets.token_hex(10), name, url, model, encrypted))
+            return {}
+        if path == "/api/delete-profile":
+            with database() as db:
+                db.execute("DELETE FROM profiles WHERE id=?", (key,))
+            return {}
+        if path == "/api/chat":
+            message = str(body.get("message", "")).strip()
+            if not 1 <= len(message) <= 4000:
+                raise ValueError("Enter a message under 4,001 characters.")
+            result = plan(key, message) if key else offline_plan(message)
+            action = result.get("action", "chat")
+            reply = {"reply": result["reply"][:5000]}
+            if action == "chat":
+                return reply
+            argv = command(action, result.get("package"))
+            if action == "install":
+                with LOCK:
+                    now = time.monotonic()
+                    for expired in [k for k, value in APPROVALS.items() if value[0] < now]:
+                        del APPROVALS[expired]
+                    token = secrets.token_urlsafe(24)
+                    APPROVALS[token] = (now + 180, argv)
+                return {**reply, "approval": token, "package": argv[-1]}
+            return {**reply, "job": start(action, argv)}
+        if path == "/api/approve":
+            with LOCK:
+                expiry, argv = APPROVALS.get(key, (0, ()))
+                if expiry < time.monotonic():
+                    raise ValueError("This approval expired. Request the install again.")
+                job = start("install", argv)
+                del APPROVALS[key]
+                return {"job": job}
+        if path == "/api/stop":
+            with LOCK:
+                job = JOBS.get(key)
+                if job and job["status"] == "running" and job["action"] != "install":
+                    job["cancel"] = True
+                    stop(job)
+            return {}
+        if path == "/api/pair":
+            name = str(body.get("name", "")).strip()[:80]
+            desktop = str(body.get("desktop", "")).strip()
+            if desktop:
+                url = urlsplit(desktop)
+                local = url.hostname in {"127.0.0.1", "localhost", "::1"}
+                if (not url.hostname or url.username is not None
+                        or (url.scheme != "https" and not (local and url.scheme == "http"))):
+                    raise ValueError("Use an HTTPS remote desktop URL or local HTTP.")
+            if not name:
+                raise ValueError("Enter a device name.")
+            with LOCK:
+                if len(DEVICES) >= 20:
+                    raise ValueError("Remove a device before adding another.")
+                key, token = secrets.token_hex(10), secrets.token_urlsafe(32)
+                DEVICES[key] = {"name": name, "desktop": desktop, "active": True, "token": token, "seen": 0, "frame": b""}
+            audit("pairing created", name)
+            return {"id": key, "code": key + "." + token}
+        if path == "/api/revoke":
+            with LOCK:
+                d = DEVICES.pop(key, None)
+                if d:
+                    audit("pairing revoked", d["name"])
+            return {}
+        raise ValueError("Unknown request.")
+
+    def do_GET(self):
+        self.get()
+
+    def do_POST(self):
+        try:
+            self.post()
+        except (ValueError, KeyError) as exc:
+            self.reply(400, {"error": str(exc)})
+
+
+if __name__ == "__main__":
+    with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
+        print(f"Dashboard  {ORIGIN}/#key={LOGIN}", flush=True)
+        server.serve_forever()
