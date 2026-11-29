@@ -60,16 +60,17 @@ async function refresh() {
     const provider = byId('provider');
     const selected = provider.value || localStorage.getItem('workbench-provider');
     provider.replaceChildren(new Option('Offline shortcuts', ''),
-        ...state.profiles.map(([id, name]) => new Option(name, id)));
+        ...state.profiles.map(([id, name, , , kind]) => new Option(kind === "ollama" ? name + " · local" : name, id)));
     provider.value = state.profiles.some(([id]) => id === selected) ? selected : '';
-    byId('profileList').replaceChildren(...state.profiles.map(([id, name, endpoint, model]) =>
+    byId('profileList').replaceChildren(...state.profiles.map(([id, name, endpoint, model, kind]) =>
         row(name + ' · ' + model, button('Edit', () => {
             const form = byId('profile');
             form.reset();
-            for (const [key, value] of Object.entries({id, name, endpoint, model})) {
+            for (const [key, value] of Object.entries({id, name, endpoint, model, kind})) {
                 form.elements.namedItem(key).value = value;
             }
             form.elements.namedItem('key').placeholder = 'Leave blank to keep saved key';
+            providerFields();
         }), button('Delete', async () => {
             if (!confirm('Delete this saved profile?')) return;
             await request('delete-profile', {id});
@@ -182,9 +183,23 @@ async function updateScreen() {
     else image.removeAttribute('src');
 }
 
+function providerFields() {
+    const form = byId('profile');
+    const local = form.elements.namedItem('kind').value === 'ollama';
+    const endpoint = form.elements.namedItem('endpoint');
+    endpoint.placeholder = local ? 'http://127.0.0.1:11434' : 'https://api.example.com/v1';
+    if (local && !endpoint.value) endpoint.value = endpoint.placeholder;
+    byId('keyLabel').hidden = local;
+    form.elements.namedItem('key').disabled = local;
+    byId('discover').hidden = !local;
+    byId('modelStatus').hidden = true;
+    byId('localModels').replaceChildren();
+}
+
 function resetProfile() {
     byId('profile').reset();
     byId('profile').elements.namedItem('key').placeholder = 'Optional for local providers';
+    providerFields();
 }
 
 byId('chat').onsubmit = event => {
@@ -210,7 +225,32 @@ byId('download').onclick = () => {
 };
 byId('settings').onclick = () => byId('profiles').showModal();
 byId('close').onclick = () => byId('profiles').close();
-byId('reset').onclick = resetProfile;
+byId('reset').onclick = event => {
+    event.preventDefault();
+    resetProfile();
+};
+byId('profile').elements.namedItem('kind').onchange = providerFields;
+byId('discover').onclick = async () => {
+    const form = byId('profile');
+    const endpoint = form.elements.namedItem('endpoint').value;
+    const status = byId('modelStatus');
+    const discover = byId('discover');
+    discover.disabled = true;
+    status.hidden = false;
+    status.textContent = 'Looking for installed models…';
+    try {
+        const {models} = await request('ollama-models', {endpoint});
+        if (discover.hidden || endpoint !== form.elements.namedItem('endpoint').value) return;
+        byId('localModels').replaceChildren(...models.map(model => new Option(model)));
+        if (models.length === 1) form.elements.namedItem('model').value = models[0];
+        status.textContent = models.length ? 'Installed models: ' + models.join(', ') :
+            'No local models found. Download a model with Ollama first.';
+    } catch (error) {
+        if (!discover.hidden) status.textContent = error.message;
+    } finally {
+        discover.disabled = false;
+    }
+};
 byId('profile').onsubmit = async event => {
     event.preventDefault();
     try {

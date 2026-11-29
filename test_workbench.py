@@ -35,6 +35,31 @@ class Provider(BaseHTTPRequestHandler):
         pass
 
 
+class Ollama(Provider):
+    def respond(self, result):
+        body = json.dumps(result).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path != "/api/tags":
+            self.send_error(404)
+            return
+        self.respond({"models": [{"name": "test-local:latest"},
+                                 {"name": "remote:latest", "remote_host": "ollama.com"}]})
+
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if (self.path != "/api/chat" or self.headers.get("Authorization")
+                or request["model"] != "test-local:latest"
+                or request["format"] != "json" or request["stream"] is not False):
+            self.send_error(400)
+            return
+        self.respond({"message": {"content": json.dumps({"reply": "Checking disk", "action": "disk"})}})
+
+
 class WorkbenchTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -45,7 +70,7 @@ class WorkbenchTest(unittest.TestCase):
         self.origin = f"http://127.0.0.1:{self.port}"
         self.env = dict(os.environ, WORKBENCH_PORT=str(self.port), WORKBENCH_STATE=directory.name)
         self.cookie = ""
-        self.launch()
+        self.process = self.launch()
 
     def launch(self):
         process = subprocess.Popen([sys.executable, "server.py"], stdout=subprocess.PIPE,
@@ -109,6 +134,28 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(approval["package"], "jq")
         self.assertEqual(self.call("/api/delete-profile", {"id": profile_id})[0], 200)
         self.assertEqual(self.call("/api/state")[1]["profiles"], [])
+
+    def test_local_model_discovery_and_persistence(self):
+        ollama = ThreadingHTTPServer(("127.0.0.1", 0), Ollama)
+        threading.Thread(target=ollama.serve_forever, daemon=True).start()
+        self.addCleanup(ollama.server_close)
+        self.addCleanup(ollama.shutdown)
+        url = f"http://127.0.0.1:{ollama.server_port}"
+        self.assertEqual(self.call("/api/ollama-models", {"endpoint": "https://example.org"})[0], 400)
+        self.assertEqual(self.call("/api/ollama-models", {"endpoint": url})[1],
+                         {"models": ["test-local:latest"]})
+        profile = {"name": "Local", "kind": "ollama", "endpoint": url, "key": "ignored"}
+        self.assertEqual(self.call("/api/profile", {**profile, "model": "remote:latest"})[0], 400)
+        self.assertEqual(self.call("/api/profile", {**profile, "model": "test-local:latest"})[0], 200)
+        self.process.terminate()
+        self.process.wait()
+        self.process = self.launch()
+        profile_id, _, _, _, kind = self.call("/api/state")[1]["profiles"][0]
+        self.assertEqual(kind, "ollama")
+        status, result, _ = self.call("/api/chat", {"id": profile_id, "message": "Check disk space"})
+        self.assertEqual(status, 200)
+        self.assertEqual(result["reply"], "Checking disk")
+        self.assertIn("job", result)
 
     def test_screen_stop_and_revoke(self):
         status, pair, _ = self.call("/api/pair", {"name": "Desktop",

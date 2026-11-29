@@ -23,9 +23,24 @@ Open the dashboard URL printed in the terminal. If your browser is on the Window
 3. Save the profile and select it in **Assistant**. You can edit multiple profiles, switch between them, or delete them.
 4. Try “Show me the available disk space on this machine.”
 
-The API must implement OpenAI-compatible Chat Completions. Native endpoints with a different request format require a compatible gateway. Hosted endpoints use HTTPS. Local endpoints can use HTTP on loopback. For example, use `http://127.0.0.1:11434/v1` for an Ollama server already running inside the Kali guest with the configured model installed. Each request sends the current message and task instructions to the selected provider. The server processes each turn independently.
+Hosted profiles use OpenAI-compatible Chat Completions. Native endpoints with a different request format require a compatible gateway. Hosted endpoints use HTTPS. Each request sends the current message and task instructions to the selected provider. The server processes each turn independently.
 
 API keys are encrypted at rest with Fernet and kept out of frontend responses. The database and vault key are stored together in a private state directory, by default `~/.local/share/kali-workbench`. Back up both if you need to migrate profiles. Anyone who obtains the database and its key can decrypt the saved secrets.
+
+## Run a local model offline
+
+1. Install [Ollama](https://ollama.com/download) on Kali or your Windows host. While online, download a model with `ollama pull qwen2.5:1.5b`, or use a model you already have.
+2. Disable Ollama cloud features on the machine running Ollama. Set `OLLAMA_NO_CLOUD=1` for its service or set `"disable_ollama_cloud": true` in its `~/.ollama/server.json`, then restart Ollama. See the [Ollama local FAQ](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+3. In **Provider settings**, choose **Local Ollama**. With Ollama running in Kali, use `http://127.0.0.1:11434`. Click **Find installed models**, enter or select a model name, and save the profile.
+4. Select the profile in **Assistant**. Try “Check disk space and show me the result.” After the software and model are downloaded, this works without internet access or an API key.
+
+If Ollama is running on the Windows VMware host, keep it bound to its default loopback address. From Windows, run the following SSH reverse forward to the Kali guest and keep it open. The Workbench still uses `http://127.0.0.1:11434` from inside Kali. The model runs on Windows and the selected maintenance action runs inside Kali.
+
+```sh
+ssh -N -R 127.0.0.1:11434:127.0.0.1:11434 kali@KALI_VM_IP
+```
+
+Local model inference can be slow on a CPU. Use a smaller model if startup or responses exceed the three-minute request timeout. Package installs still need the necessary packages available from APT or its cache.
 
 ## Tasks
 

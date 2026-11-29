@@ -58,6 +58,8 @@ with database() as db:
     CREATE TABLE IF NOT EXISTS audit
       (id INTEGER PRIMARY KEY, time INTEGER, action TEXT, detail TEXT);
     """)
+    if "kind" not in {column[1] for column in db.execute("PRAGMA table_info(profiles)")}:
+        db.execute("ALTER TABLE profiles ADD COLUMN kind TEXT NOT NULL DEFAULT 'compatible'")
 
 
 def audit(action, detail):
@@ -80,13 +82,36 @@ def endpoint(raw):
     return raw.rstrip("/") + "/chat/completions"
 
 
+def ollama_base(raw):
+    url = urlsplit(raw)
+    if (url.scheme != "http" or url.hostname not in {"127.0.0.1", "::1", "localhost"}
+            or url.username is not None or url.path not in {"", "/"}
+            or url.query or url.fragment):
+        raise ValueError("Enter a local Ollama URL such as http://127.0.0.1:11434.")
+    host = "[::1]" if url.hostname == "::1" else "127.0.0.1"
+    return f"http://{host}:{url.port if url.port is not None else 11434}"
+
+
+def ollama_models(url):
+    opener = build_opener(NoRedirect(), ProxyHandler({}))
+    try:
+        with opener.open(ollama_base(url) + "/api/tags", timeout=5) as response:
+            models = json.loads(response.read(512_000))["models"]
+        return sorted({item["name"] for item in models
+                       if isinstance(item["name"], str) and not item.get("remote_host")})
+    except OSError:
+        raise ValueError("Could not reach Ollama. Start it inside the VM or open its SSH tunnel.") from None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ValueError("Ollama did not return a valid model list.") from None
+
+
 def plan(profile_id, message):
     with database() as db:
-        row = db.execute("SELECT endpoint,model,encrypted_key FROM profiles WHERE id=?",
+        row = db.execute("SELECT endpoint,model,encrypted_key,kind FROM profiles WHERE id=?",
                          (profile_id,)).fetchone()
     if not row:
         raise ValueError("Choose a saved chatbot profile.")
-    url, model, encrypted = row
+    url, model, encrypted, kind = row
     key = VAULT.decrypt(encrypted).decode()
     headers = {"Content-Type": "application/json"}
     if key:
@@ -104,12 +129,18 @@ def plan(profile_id, message):
         {"role": "system", "content": instruction},
         {"role": "user", "content": message},
     ]}
-    request = Request(endpoint(url), json.dumps(payload).encode(), headers)
+    if kind == "ollama":
+        payload.update(stream=False, format="json", options={"num_predict": 600})
+        target = ollama_base(url) + "/api/chat"
+    else:
+        target = endpoint(url)
+    request = Request(target, json.dumps(payload).encode(), headers)
     opener = build_opener(NoRedirect(), ProxyHandler({}))
     try:
-        with opener.open(request, timeout=25) as response:
+        with opener.open(request, timeout=180 if kind == "ollama" else 25) as response:
             raw = json.loads(response.read(512_000))
-        content = raw["choices"][0]["message"]["content"].strip()
+        message = raw["message"] if kind == "ollama" else raw["choices"][0]["message"]
+        content = message["content"].strip()
         if content.startswith("```") and content.endswith("```"):
             content = content.split("\n", 1)[1][:-3].strip()
         result = json.loads(content)
@@ -256,7 +287,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "Open the dashboard using its startup link."})
         if url.path == "/api/state":
             with database() as db:
-                profiles = db.execute("SELECT id,name,endpoint,model FROM profiles ORDER BY name").fetchall()
+                profiles = db.execute("SELECT id,name,endpoint,model,kind FROM profiles ORDER BY name").fetchall()
                 events = db.execute("SELECT time,action,detail FROM audit ORDER BY id DESC LIMIT 30").fetchall()
             with LOCK:
                 devices = [{"id": key, "name": d["name"], "status": device_state(d), "desktop": d["desktop"]}
@@ -306,17 +337,30 @@ class Handler(BaseHTTPRequestHandler):
 
     def action(self, path, body):
         key = str(body.get("id", ""))
+        if path == "/api/ollama-models":
+            return {"models": ollama_models(str(body.get("endpoint", "")))}
         if path == "/api/profile":
             name, url, model, secret = (str(body.get(k, "")).strip()
                                         for k in ("name", "endpoint", "model", "key"))
             if not name or not model or max(len(name), len(model)) > 120:
                 raise ValueError("Enter a profile name and model.")
-            endpoint(url)
+            kind = body.get("kind", "compatible")
+            if kind == "ollama":
+                url = ollama_base(url)
+                if model not in ollama_models(url):
+                    raise ValueError("Choose a model already installed in Ollama.")
+            elif kind == "compatible":
+                endpoint(url)
+            else:
+                raise ValueError("Choose a supported provider type.")
             with database() as db:
-                existing = db.execute("SELECT encrypted_key FROM profiles WHERE id=?", (key,)).fetchone()
-                encrypted = existing[0] if existing and not secret else VAULT.encrypt(secret.encode())
-                db.execute("INSERT OR REPLACE INTO profiles VALUES (?,?,?,?,?)",
-                           (key if existing else secrets.token_hex(10), name, url, model, encrypted))
+                existing = db.execute("SELECT encrypted_key,kind FROM profiles WHERE id=?", (key,)).fetchone()
+                if kind == "ollama":
+                    secret = ""
+                keep_key = existing and kind == "compatible" and existing[1] == kind and not secret
+                encrypted = existing[0] if keep_key else VAULT.encrypt(secret.encode())
+                db.execute("INSERT OR REPLACE INTO profiles VALUES (?,?,?,?,?,?)",
+                           (key if existing else secrets.token_hex(10), name, url, model, encrypted, kind))
             return {}
         if path == "/api/delete-profile":
             with database() as db:
