@@ -14,7 +14,7 @@ The launcher creates a local Python environment, installs the dependency on firs
 
 Install the desktop prerequisites with `sudo apt install git python3-venv chromium` if they are missing. Run the launcher as your regular Kali user from a terminal inside the graphical desktop. Use `./start.sh --open-browser` to launch it in your default browser. For future launches, run `cd ~/kali-ai-workbench && ./start.sh`. To update an existing download, run `git pull --ff-only` from inside the project folder.
 
-Keep the terminal open while using the desktop window. Press Ctrl+C in that terminal to stop the backend. You can also open the printed dashboard URL manually. If your browser is on the Windows host, forward port 8765 with the SSH command below and open the same URL there. Keep the startup URL private. Restarting the server issues a new session and clears device pairings, pending approvals, and task output. Profiles and audit entries survive restarts.
+Keep the terminal open while using the desktop window. Press Ctrl+C in that terminal to stop the backend. You can also open the printed dashboard URL manually. If your browser is on the Windows host, forward port 8765 with the SSH command below and open the same URL there. Keep the startup URL private. Restarting the server clears device pairings, pending approvals, and task output. A browser that still has its sign-in cookie can reconnect after a restart. A new browser session needs the full startup link. Profiles and audit entries survive restarts.
 
 ## Save another chatbot API
 

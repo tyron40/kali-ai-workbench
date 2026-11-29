@@ -82,7 +82,7 @@ class WorkbenchTest(unittest.TestCase):
         self.cookie = ""
         self.process = self.launch()
 
-    def launch(self):
+    def launch(self, sign_in=True):
         process = subprocess.Popen([sys.executable, "server.py"], stdout=subprocess.PIPE,
                                    text=True, env=self.env)
         self.addCleanup(process.stdout.close)
@@ -91,6 +91,8 @@ class WorkbenchTest(unittest.TestCase):
         line = process.stdout.readline()
         self.assertIn("#key=", line)
         self.assertEqual(self.call("/api/state", cookie=False)[0], 403)
+        if not sign_in:
+            return process
         status, _, headers = self.call("/api/login", {"key": line.strip().split("#key=")[1]})
         self.assertEqual(status, 200)
         self.cookie = headers["Set-Cookie"].split(";")[0]
@@ -144,6 +146,16 @@ class WorkbenchTest(unittest.TestCase):
         self.assertEqual(approval["package"], "jq")
         self.assertEqual(self.call("/api/delete-profile", {"id": profile_id})[0], 200)
         self.assertEqual(self.call("/api/state")[1]["profiles"], [])
+
+    def test_browser_session_survives_restart(self):
+        self.process.terminate()
+        self.process.wait()
+        self.process = self.launch(sign_in=False)
+        self.assertEqual(self.call("/api/state", cookie=False)[1]["code"], "session_required")
+        self.assertEqual(self.call("/api/state")[0], 200)
+        status, result, _ = self.call("/api/chat", {"message": "memory"})
+        self.assertEqual(status, 200)
+        self.assertIn("job", result)
 
     def test_openai_key_only_profile(self):
         self.assertEqual(self.call("/api/profile", {"kind": "openai"})[0], 400)

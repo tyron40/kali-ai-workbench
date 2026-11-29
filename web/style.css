@@ -57,3 +57,5 @@ dialog::backdrop{background:#060913b8}
 .desktop{display:block;color:var(--muted);margin:12px 0;font-size:13px}
 .desktop input{display:block;margin-top:5px}
 .records a{color:var(--accent);padding:4px}
+
+.session-error{max-width:1360px;margin:18px auto 0;padding:14px 18px;background:#342622;border:1px solid #735343;border-radius:12px;color:#fff0db;width:calc(100% - 48px)}

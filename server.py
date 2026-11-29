@@ -33,9 +33,10 @@ try:
         key.write(Fernet.generate_key())
 except FileExistsError:
     pass
-VAULT = Fernet(KEY.read_bytes())
+VAULT_KEY = KEY.read_bytes()
+VAULT = Fernet(VAULT_KEY)
 LOGIN = secrets.token_urlsafe(32)
-SESSION = secrets.token_urlsafe(32)
+SESSION = hmac.digest(VAULT_KEY, b"kali-workbench/browser-session/v1", "sha256").hex()
 LOCK = threading.RLock()
 DEVICES = {}
 JOBS = {}
@@ -317,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
             mime = {"html": "text/html", "js": "text/javascript", "css": "text/css"}
             return self.reply(200, (WEB / page).read_bytes(), mime[page.split(".")[-1]])
         if not self.local() or not self.signed_in():
-            return self.reply(403, {"error": "Open the dashboard using its startup link."})
+            return self.reply(403, {"error": "Open the full dashboard link printed in the Kali terminal.", "code": "session_required"})
         if url.path == "/api/state":
             with database() as db:
                 profiles = db.execute("SELECT id,name,endpoint,model,kind FROM profiles ORDER BY name").fetchall()
@@ -353,7 +354,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/login" and secrets.compare_digest(str(body.get("key", "")), LOGIN):
             return self.reply(200, {}, cookie=f"workbench={SESSION}; HttpOnly; SameSite=Strict; Path=/")
         if not self.signed_in():
-            return self.reply(403, {"error": "Open the dashboard using its startup link."})
+            return self.reply(403, {"error": "Open the full dashboard link printed in the Kali terminal.", "code": "session_required"})
         return self.reply(200, self.action(url.path, body))
 
     def upload(self, raw):

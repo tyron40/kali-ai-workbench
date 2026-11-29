@@ -10,7 +10,10 @@ async function request(path, body) {
     };
     const response = await fetch('/api/' + path, options);
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
+    if (!response.ok) {
+        if (result.code === 'session_required') setSession(false);
+        throw new Error(result.error);
+    }
     return result;
 }
 
@@ -296,13 +299,24 @@ byId('pair').onsubmit = async event => {
 byId('copy').onclick = () => navigator.clipboard.writeText(byId('link').value)
     .then(() => notify('Pairing link copied.')).catch(() => byId('link').select());
 
+function setSession(ready) {
+    document.querySelector('main').inert = !ready;
+    byId('settings').disabled = !ready;
+    byId('sessionError').hidden = ready;
+}
+
 async function boot() {
     const key = new URLSearchParams(location.hash.slice(1)).get('key');
     if (key) {
-        await request('login', {key});
+        try {
+            await request('login', {key});
+        } catch (error) {
+            if (byId('sessionError').hidden) throw error;
+        }
         history.replaceState(null, '', '/');
     }
     await refresh();
+    setSession(true);
     const poll = async () => {
         try {
             await updateJob();
