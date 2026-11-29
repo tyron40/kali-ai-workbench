@@ -15,4 +15,7 @@ if ! .venv/bin/python -c 'from cryptography.fernet import Fernet' 2>/dev/null; t
     .venv/bin/python -m pip install -r requirements.txt
 fi
 
-exec .venv/bin/python server.py --open-browser "$@"
+if [[ $# -eq 0 ]]; then
+    set -- --desktop
+fi
+exec .venv/bin/python server.py "$@"

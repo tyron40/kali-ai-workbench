@@ -10,11 +10,11 @@ Run this in Kali with your normal user account once this GitHub repository is pu
 git clone https://github.com/tyron40/kali-ai-workbench.git && cd kali-ai-workbench && ./start.sh
 ```
 
-The launcher creates a local Python environment, installs the dependency on first run, and opens the GUI in Kali's default browser. Public downloads require no GitHub login. For a private repository, GitHub access is required.
+The launcher creates a local Python environment, installs the dependency on first run, and opens the GUI in a dedicated Chromium app window on the Kali desktop. Public downloads require no GitHub login. For a private repository, GitHub access is required.
 
-If Kali lacks Git or Python's virtual environment package, run `sudo apt install git python3-venv` first. For future launches, run `cd ~/kali-ai-workbench && ./start.sh`. To update an existing download, run `git pull --ff-only` from inside the project folder.
+Install the desktop prerequisites with `sudo apt install git python3-venv chromium` if they are missing. Run the launcher as your regular Kali user from a terminal inside the graphical desktop. Use `./start.sh --open-browser` to launch it in your default browser. For future launches, run `cd ~/kali-ai-workbench && ./start.sh`. To update an existing download, run `git pull --ff-only` from inside the project folder.
 
-Keep the terminal open and use the printed dashboard URL if the browser does not open automatically. If your browser is on the Windows host, forward port 8765 with the SSH command below and open the same URL there. Keep the startup URL private. Restarting the server issues a new session and clears device pairings, pending approvals, and task output. Profiles and audit entries survive restarts.
+Keep the terminal open while using the desktop window. Press Ctrl+C in that terminal to stop the backend. You can also open the printed dashboard URL manually. If your browser is on the Windows host, forward port 8765 with the SSH command below and open the same URL there. Keep the startup URL private. Restarting the server issues a new session and clears device pairings, pending approvals, and task output. Profiles and audit entries survive restarts.
 
 ## Save another chatbot API
 
@@ -51,6 +51,10 @@ Local model inference can be slow on a CPU. Use a smaller model if startup or re
 | memory | RAM and swap |
 | failed services | Failed systemd units |
 | system warnings | Recent warnings visible to your Linux user |
+| storage devices | Local block devices and mount points |
+| network interfaces | Local interface names and addresses |
+| uptime | Time since boot and load averages |
+| package health | Local dpkg package consistency audit |
 | package jq | Installed and candidate package versions |
 | install jq | Confirmation for an allowlisted package install |
 

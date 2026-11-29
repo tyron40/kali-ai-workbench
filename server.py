@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -44,6 +45,10 @@ TOOLS = {
     "services": ("systemctl", "--failed", "--no-pager", "--plain"),
     "logs": ("journalctl", "-p", "warning", "-n", "35", "--no-pager"),
     "package": ("apt-cache", "policy"),
+    "devices": ("lsblk", "--output", "NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS"),
+    "interfaces": ("ip", "-brief", "address", "show"),
+    "uptime": ("uptime",),
+    "package-health": ("dpkg", "--audit"),
     "install": ("sudo", "-n", "apt-get", "install", "-y", "--"),
 }
 INSTALLABLE = frozenset({"htop", "tree", "jq", "ripgrep", "tmux", "nano", "vim", "curl", "git"})
@@ -121,7 +126,8 @@ def plan(profile_id, message):
     instruction = (
         "You are a single-turn desktop support assistant. Return a JSON object with "
         "reply, action, and package string fields. action must be one of chat, "
-        "system, disk, memory, services, logs, package, install. Use chat to answer "
+        "system, disk, memory, services, logs, package, install, devices (local storage), "
+        "interfaces (local network addresses), uptime, package-health (dpkg audit). Use chat to answer "
         "questions, and choose a tool only for an explicit routine maintenance "
         "request for this Kali machine. package takes a single Debian package name. "
         "For install the supported packages are: " + ", ".join(sorted(INSTALLABLE)) +
@@ -165,6 +171,10 @@ def offline_plan(message):
         "memory": ("memory", "ram"),
         "services": ("services", "failed services"),
         "logs": ("logs", "system warnings"),
+        "devices": ("storage devices", "block devices"),
+        "interfaces": ("network interfaces", "local interfaces"),
+        "uptime": ("uptime",),
+        "package-health": ("package health", "package audit"),
     }.items():
         if lower in phrases:
             return {"reply": f"Checking {action} on this machine.", "action": action}
@@ -174,7 +184,8 @@ def offline_plan(message):
                 "action": words[0], "package": words[1]}
     return {"reply": "Choose a saved chatbot for natural-language requests. "
                      "Offline commands include disk space, memory, failed services, "
-                     "system warnings, package jq, and install jq.", "action": "chat"}
+                     "system warnings, storage devices, network interfaces, uptime, package health, "
+                     "package jq, and install jq.", "action": "chat"}
 
 
 def command(action, package):
@@ -438,13 +449,34 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": str(exc)})
 
 
+def open_desktop(url):
+    chromium = shutil.which("chromium") or shutil.which("google-chrome")
+    if not chromium:
+        print("Install chromium for the desktop window or run ./start.sh --open-browser.", flush=True)
+        return
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        print("Open the printed URL from a browser in the Kali desktop session.", flush=True)
+        return
+    try:
+        # Separate the app window and its local sign-in from regular browsing.
+        subprocess.Popen([chromium, f"--app={url}",
+                          f"--user-data-dir={STATE.resolve() / 'desktop-browser'}"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        print("Could not open the desktop window. Open the printed URL manually.", flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run Kali AI Workbench.")
-    parser.add_argument("--open-browser", action="store_true", help="Open the dashboard after startup.")
+    launch = parser.add_mutually_exclusive_group()
+    launch.add_argument("--desktop", action="store_true", help="Open a dedicated app window in Kali.")
+    launch.add_argument("--open-browser", action="store_true", help="Open the default browser.")
     args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
         dashboard_url = f"{ORIGIN}/#key={LOGIN}"
         print(f"Dashboard  {dashboard_url}", flush=True)
-        if args.open_browser:
+        if args.desktop:
+            open_desktop(dashboard_url)
+        elif args.open_browser:
             threading.Thread(target=webbrowser.open, args=(dashboard_url,), daemon=True).start()
         server.serve_forever()
