@@ -60,6 +60,16 @@ Local model inference can be slow on a CPU. Use a smaller model if startup or re
 
 Offline mode uses the phrases above directly. A saved provider can interpret natural language and select a supported action. Actions run as structured argument lists inside the Kali guest. The Results panel shows the exit status and command output and can download that output as text. Read-only processes can be stopped. Installs require a separate confirmation and existing non-interactive authorization for the specific package operation. If sudo denies authorization, the result shows the error. The app itself runs as your normal user.
 
+### Multi-step reports
+
+- **Health check** runs OS, uptime, disk, memory, failed-services, and package-health checks.
+- **Storage report** shows filesystem capacity and local block devices.
+- **Service report** shows failed services and recent warnings visible to the current Linux user.
+
+The Results panel identifies the machine running the commands and shows each completed step as it runs. Local SQLite storage keeps the 20 latest task results, including any diagnostic data printed in the output. Open them from **Saved results** after a restart.
+
+The Workbench uses its own implementation. [TelescaAntonio/kali-ai](https://github.com/TelescaAntonio/kali-ai) and [Yeriahz/ai-security-lab](https://github.com/Yeriahz/ai-security-lab) were design references for a guest-local control interface and VM isolation.
+
 ## Share a connected PC screen
 
 The Workbench server listens only on loopback. Enable an authenticated SSH service on the Kali VM and use a network where the PC can reach that service, such as VMware host-only networking. On the sharing PC, open PowerShell or Terminal and keep this connection running, replacing the username and VM address.

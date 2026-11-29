@@ -5,6 +5,8 @@ import re
 import secrets
 import shutil
 import signal
+import socket
+import tempfile
 import sqlite3
 import subprocess
 import threading
@@ -52,6 +54,11 @@ TOOLS = {
     "package-health": ("dpkg", "--audit"),
     "install": ("sudo", "-n", "apt-get", "install", "-y", "--"),
 }
+WORKFLOWS = {
+    "health check": ("system", "uptime", "disk", "memory", "services", "package-health"),
+    "storage report": ("disk", "devices"),
+    "service report": ("services", "logs"),
+}
 INSTALLABLE = frozenset({"htop", "tree", "jq", "ripgrep", "tmux", "nano", "vim", "curl", "git"})
 
 
@@ -63,6 +70,8 @@ with database() as db:
     db.executescript("""
     CREATE TABLE IF NOT EXISTS profiles
       (id TEXT PRIMARY KEY, name TEXT, endpoint TEXT, model TEXT, encrypted_key BLOB);
+    CREATE TABLE IF NOT EXISTS reports
+      (id TEXT PRIMARY KEY, time INTEGER, action TEXT, status TEXT, output TEXT);
     CREATE TABLE IF NOT EXISTS audit
       (id INTEGER PRIMARY KEY, time INTEGER, action TEXT, detail TEXT);
     """)
@@ -145,7 +154,8 @@ def plan(profile_id, message):
         "You are a single-turn desktop support assistant. Return a JSON object with "
         "reply, action, and package string fields. action must be one of chat, "
         "system, disk, memory, services, logs, package, install, devices (local storage), "
-        "interfaces (local network addresses), uptime, package-health (dpkg audit). Use chat to answer "
+        "interfaces (local network addresses), uptime, package-health (dpkg audit), or one of the read-only "
+        "workflows: health check, storage report, service report. Use chat to answer "
         "questions, and choose a tool only for an explicit routine maintenance "
         "request for this Kali machine. package takes a single Debian package name. "
         "For install the supported packages are: " + ", ".join(sorted(INSTALLABLE)) +
@@ -183,6 +193,10 @@ def plan(profile_id, message):
 
 def local_plan(message):
     lower = " ".join(message.lower().split()).rstrip("?.!")
+    if lower.startswith("run "):
+        lower = lower[4:]
+    if lower in WORKFLOWS:
+        return {"reply": f"Running the {lower} on this machine.", "action": lower}
     disk_request = (
         r"(?:(?:please |can you |could you )?(?:check|find|show|display)(?: me)? (?:the |my |available |free )?)?"
         r"(?:disk|disc) space(?: usage| available| on (?:this|my) (?:machine|kali|vm))?"
@@ -237,23 +251,20 @@ def stop(job):
             pass
 
 
-def execute(job, argv):
-    import tempfile
-
-    output = ""
-    status = "failed"
+def run_step(job, argv):
     try:
         with tempfile.TemporaryFile() as log:
             with LOCK:
                 if job["cancel"]:
-                    return
+                    return "stopped", ""
                 process = subprocess.Popen(argv, stdout=log, stderr=log, stdin=subprocess.DEVNULL,
                                            start_new_session=True,
                                            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
                                                 "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"})
                 job["process"] = process
             try:
-                status = "complete" if process.wait(timeout=None if job["action"] == "install" else 120) == 0 else "failed"
+                timeout = None if job["action"] == "install" else 120
+                status = "complete" if process.wait(timeout=timeout) == 0 else "failed"
             except subprocess.TimeoutExpired:
                 stop(job)
                 process.wait()
@@ -262,12 +273,36 @@ def execute(job, argv):
             output = log.read(64_000).decode(errors="replace")
             if log.read(1):
                 output += "\n[Output truncated]"
+            return status, output
     except OSError:
-        output = "This maintenance command is unavailable on this machine."
-    finally:
+        return "failed", "This maintenance command is unavailable on this machine."
+
+
+def execute(job_id, job, argv):
+    workflow = WORKFLOWS.get(job["action"])
+    steps = [(action, TOOLS[action]) for action in workflow] if workflow else [(job["action"], argv)]
+    output = ""
+    status = "complete"
+    for index, (action, args) in enumerate(steps, 1):
         with LOCK:
-            job.update(status="stopped" if job["cancel"] else status, output=output)
-            audit("task finished", f'{job["action"]} · {job["status"]}')
+            if job["cancel"]:
+                break
+            job["step"] = f"{index}/{len(steps)} · {action}"
+        result, text = run_step(job, args)
+        if result != "complete":
+            status = result if not workflow else "completed with issues"
+        output += f"== {action} [{result}] ==\n{text.rstrip()}\n\n" if workflow else text
+        with LOCK:
+            job["output"] = output
+    with LOCK:
+        status = "stopped" if job["cancel"] else status
+        with database() as db:
+            db.execute("INSERT INTO reports VALUES (?,?,?,?,?)",
+                       (job_id, int(time.time()), job["action"], status, output))
+            db.execute("DELETE FROM reports WHERE id NOT IN "
+                       "(SELECT id FROM reports ORDER BY rowid DESC LIMIT 20)")
+        job.update(status=status, output=output, step="")
+        audit("task finished", f'{job["action"]} · {status}')
 
 
 def start(action, argv):
@@ -277,10 +312,10 @@ def start(action, argv):
         if len(JOBS) >= 50:
             del JOBS[next(iter(JOBS))]
         job_id = secrets.token_hex(10)
-        job = {"action": action, "status": "running", "output": "", "cancel": False}
+        job = {"action": action, "status": "running", "output": "", "cancel": False, "step": ""}
         JOBS[job_id] = job
         audit("task started", action)
-        threading.Thread(target=execute, args=(job, argv), daemon=True).start()
+        threading.Thread(target=execute, args=(job_id, job, argv), daemon=True).start()
         return job_id
 
 
@@ -325,18 +360,27 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/state":
             with database() as db:
                 profiles = db.execute("SELECT id,name,endpoint,model,kind FROM profiles ORDER BY name").fetchall()
+                reports = db.execute("SELECT id,time,action,status FROM reports ORDER BY rowid DESC").fetchall()
                 events = db.execute("SELECT time,action,detail FROM audit ORDER BY id DESC LIMIT 30").fetchall()
             with LOCK:
                 devices = [{"id": key, "name": d["name"], "status": device_state(d), "desktop": d["desktop"]}
                            for key, d in DEVICES.items()]
-            return self.reply(200, {"profiles": profiles, "events": events, "devices": devices})
+            return self.reply(200, {"profiles": profiles, "events": events, "devices": devices,
+                                    "reports": reports, "host": socket.gethostname()})
+        report = re.fullmatch(r"/api/reports/([0-9a-f]{20})", url.path)
+        if report:
+            with database() as db:
+                row = db.execute("SELECT action,status,output FROM reports WHERE id=?",
+                                 (report[1],)).fetchone()
+            if row:
+                return self.reply(200, dict(zip(("action", "status", "output"), row)))
         match = re.fullmatch(r"/api/(jobs|screen)/([0-9a-f]{20})", url.path)
         if match:
             kind, key = match.groups()
             with LOCK:
                 item = (JOBS if kind == "jobs" else DEVICES).get(key)
                 if item and kind == "jobs":
-                    return self.reply(200, {k: item[k] for k in ("action", "status", "output")})
+                    return self.reply(200, {k: item[k] for k in ("action", "status", "output", "step")})
                 if item and device_state(item) == "sharing" and item["frame"]:
                     return self.reply(200, item["frame"], "image/jpeg")
         return self.reply(404, {"error": "Result unavailable."})
@@ -424,6 +468,8 @@ class Handler(BaseHTTPRequestHandler):
             reply = {"reply": result["reply"][:5000]}
             if action == "chat":
                 return reply
+            if isinstance(action, str) and action in WORKFLOWS:
+                return {**reply, "job": start(action, None)}
             argv = command(action, result.get("package"))
             if action == "install":
                 with LOCK:

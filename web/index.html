@@ -10,17 +10,17 @@
 <div class="workspace">
 <section class="panel chat"><div class="panel-head"><h2>Assistant</h2><select id="provider" aria-label="Chatbot provider"><option value="">Offline shortcuts</option></select></div>
 <div id="conversation" aria-live="polite"><div class="bubble assistant">What would you like to do on this Kali machine?</div></div>
-<div class="suggestions"><button data-task="disk space">Disk space</button><button data-task="memory">Memory</button><button data-task="failed services">Failed services</button><button data-task="network interfaces">Local interfaces</button></div>
+<div class="suggestions"><button data-task="health check">Health check</button><button data-task="disk space">Disk space</button><button data-task="memory">Memory</button><button data-task="failed services">Failed services</button><button data-task="network interfaces">Local interfaces</button></div>
 <form id="chat"><input id="message" required maxlength="4000" aria-label="Task" placeholder="Ask for a task…"><button>Send ↑</button></form>
 </section>
 <section class="panel results"><div class="panel-head"><h2>Results</h2><div class="tabs"><button id="outputTab" aria-pressed="true">Output</button><button id="screenTab" aria-pressed="false">Screen</button></div></div>
-<div id="outputPane"><div class="result-bar"><span id="status">Ready</span><button id="stop" class="quiet" hidden>Stop task</button><button id="download" class="quiet" hidden>Download</button></div><pre id="output">Task output will appear here.</pre></div>
+<div id="outputPane"><div class="result-bar"><span id="status">Ready</span><span id="runtime"></span><button id="stop" class="quiet" hidden>Stop task</button><button id="download" class="quiet" hidden>Download</button></div><pre id="output">Task output will appear here.</pre></div>
 <div id="screenPane" hidden><p id="screenNote">Select a sharing device below.</p><img id="screen" alt="Live shared screen" hidden></div></section>
 <section class="panel"><div class="panel-head"><h2>Connected devices</h2></div><div class="body">
 <form id="pair"><input id="deviceName" maxlength="80" placeholder="Device name" aria-label="Device name" required><button>Create pairing link</button></form><label class="desktop">Optional remote desktop URL<input id="desktop" type="url" placeholder="https://your-remote-desktop.example/vnc.html"></label>
 <div id="invite" hidden><p>On the connected PC, open this link after setting up the SSH forward described in the README.</p><input id="link" readonly aria-label="Pairing link"><button id="copy" class="quiet">Copy link</button></div>
 <ul id="devices" class="records"></ul></div></section>
-<section class="panel"><div class="panel-head"><h2>Activity</h2></div><ul id="events" class="records body"></ul></section>
+<section class="panel"><div class="panel-head"><h2>Activity</h2></div><ul id="events" class="records body"></ul><div class="panel-head"><h2>Saved results</h2></div><ul id="reports" class="records body"></ul></section>
 </div></main>
 <dialog id="profiles"><div class="panel-head"><h2>Chatbot providers</h2><button id="close" class="quiet" aria-label="Close">✕</button></div>
 <div class="body"><p>Connect with an OpenAI API key, use a local Ollama model, or add a custom provider.</p><ul id="profileList" class="records"></ul>

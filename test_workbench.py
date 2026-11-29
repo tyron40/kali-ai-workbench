@@ -169,6 +169,28 @@ class WorkbenchTest(unittest.TestCase):
             self.assertEqual(job["status"], "complete")
             self.assertIn("Filesystem", job["output"])
 
+    def test_storage_report_survives_restart(self):
+        status, result, _ = self.call("/api/chat", {"message": "run storage report"})
+        self.assertEqual(status, 200)
+        job_id = result["job"]
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            report = self.call("/api/jobs/" + job_id)[1]
+            if report["status"] != "running":
+                break
+            time.sleep(0.03)
+        self.assertIn(report["status"], {"complete", "completed with issues"})
+        self.assertIn("== disk [complete] ==", report["output"])
+        device_status = "complete" if report["status"] == "complete" else "failed"
+        self.assertIn(f"== devices [{device_status}] ==", report["output"])
+        self.process.terminate()
+        self.process.wait()
+        self.process = self.launch()
+        state = self.call("/api/state")[1]
+        self.assertTrue(state["host"])
+        self.assertEqual(state["reports"][0][0], job_id)
+        self.assertEqual(self.call("/api/reports/" + job_id)[1]["output"], report["output"])
+
     def test_openai_key_only_profile(self):
         self.assertEqual(self.call("/api/profile", {"kind": "openai"})[0], 400)
         status, saved, _ = self.call("/api/profile", {

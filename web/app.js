@@ -99,6 +99,19 @@ async function refresh() {
     byId('events').replaceChildren(...state.events.map(([time, action, detail]) =>
         row(new Date(time * 1000).toLocaleTimeString() + ' · ' + action + ' · ' + detail)));
     if (!state.events.length) byId('events').append(row('No activity yet'));
+    byId('runtime').textContent = state.host;
+    byId('reports').replaceChildren(...state.reports.map(([id, time, action, status]) =>
+        row(action + ' · ' + status + ' · ' + new Date(time * 1000).toLocaleString(),
+            button('Open', async () => {
+                if (job) throw new Error('Wait for the current task to finish.');
+                const report = await request('reports/' + id);
+                if (job) return;
+                panel(false);
+                byId('status').textContent = report.status;
+                byId('output').textContent = report.output || 'No output.';
+                byId('download').hidden = false;
+            }))));
+    if (!state.reports.length) byId('reports').append(row('No saved results yet'));
 }
 
 function bubble(role, message) {
@@ -159,8 +172,11 @@ async function updateJob() {
     const id = job;
     const result = await request('jobs/' + id);
     if (id !== job) return;
-    byId('status').textContent = result.status;
-    if (result.status === 'running') return;
+    byId('status').textContent = result.step || result.status;
+    if (result.status === 'running') {
+        if (result.output) byId('output').textContent = result.output;
+        return;
+    }
     byId('output').textContent = result.output || 'No output.';
     byId('stop').hidden = true;
     byId('download').hidden = false;
