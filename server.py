@@ -25,6 +25,7 @@ PORT = int(os.environ.get("WORKBENCH_PORT", "8765"))
 ORIGIN = f"http://127.0.0.1:{PORT}"
 OPENAI_ENDPOINT = "https://api.openai.com/v1"
 OPENAI_MODEL = "gpt-4.1-mini"
+OLLAMA_ENDPOINT = "http://127.0.0.1:11434"
 STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
 KEY = STATE / "vault.key"
 try:
@@ -92,7 +93,7 @@ def endpoint(raw):
 
 
 def ollama_base(raw):
-    url = urlsplit(raw)
+    url = urlsplit(raw.strip() or OLLAMA_ENDPOINT)
     if (url.scheme != "http" or url.hostname not in {"127.0.0.1", "::1", "localhost"}
             or url.username is not None or url.path not in {"", "/"}
             or url.query or url.fragment):
@@ -357,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/profile":
             name, url, model, secret = (str(body.get(k, "")).strip()
                                         for k in ("name", "endpoint", "model", "key"))
-            kind = body.get("kind", "compatible")
+            kind = body.get("kind") or ("compatible" if url else "openai")
             if kind == "openai":
                 name, url, model = name or "OpenAI", OPENAI_ENDPOINT, model or OPENAI_MODEL
             if not name or not model or max(len(name), len(model)) > 120:

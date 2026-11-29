@@ -199,10 +199,9 @@ function providerFields() {
         (preset ? 'OpenAI API key' : 'API key if required');
     const endpoint = form.elements.namedItem('endpoint');
     endpoint.disabled = preset;
-    endpoint.required = !preset;
     byId('endpointLabel').hidden = preset;
     endpoint.placeholder = local ? 'http://127.0.0.1:11434' : 'https://api.example.com/v1';
-    if (local && !endpoint.value) endpoint.value = endpoint.placeholder;
+    byId('endpointCaption').textContent = local ? 'Ollama address (optional)' : 'Custom API base URL';
     byId('keyLabel').hidden = local;
     form.elements.namedItem('key').disabled = local;
     byId('discover').hidden = !local;
@@ -211,8 +210,10 @@ function providerFields() {
 }
 
 function resetProfile() {
-    byId('profile').reset();
-    byId('profile').elements.namedItem('key').placeholder = 'Optional for local providers';
+    const form = byId('profile');
+    form.reset();
+    form.elements.namedItem('id').value = '';
+    form.elements.namedItem('kind').value = 'openai';
     providerFields();
 }
 

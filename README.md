@@ -31,7 +31,7 @@ API keys are encrypted at rest with Fernet and kept out of frontend responses. T
 
 1. Install [Ollama](https://ollama.com/download) on Kali or your Windows host. While online, download a model with `ollama pull qwen2.5:1.5b`, or use a model you already have.
 2. Disable Ollama cloud features on the machine running Ollama. Set `OLLAMA_NO_CLOUD=1` for its service or set `"disable_ollama_cloud": true` in its `~/.ollama/server.json`, then restart Ollama. See the [Ollama local FAQ](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
-3. In **Provider settings**, choose **Local Ollama**. With Ollama running in Kali, use `http://127.0.0.1:11434`. Click **Find installed models**, enter or select a model name, and save the profile.
+3. In **Provider settings**, choose **Local Ollama**. With Ollama running in Kali, leave the address blank to use `http://127.0.0.1:11434`. Click **Find installed models**, enter or select a model name, and save the profile.
 4. Select the profile in **Assistant**. Try “Check disk space and show me the result.” After the software and model are downloaded, this works without internet access or an API key.
 
 If Ollama is running on the Windows VMware host, keep it bound to its default loopback address. From Windows, run the following SSH reverse forward to the Kali guest and keep it open. The Workbench still uses `http://127.0.0.1:11434` from inside Kali. The model runs on Windows and the selected maintenance action runs inside Kali.

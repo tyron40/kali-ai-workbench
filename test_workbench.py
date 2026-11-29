@@ -138,7 +138,7 @@ class WorkbenchTest(unittest.TestCase):
     def test_openai_key_only_profile(self):
         self.assertEqual(self.call("/api/profile", {"kind": "openai"})[0], 400)
         status, saved, _ = self.call("/api/profile", {
-            "kind": "openai", "key": "fake-openai-key", "endpoint": "https://other.example/v1",
+            "key": "fake-openai-key",
         })
         self.assertEqual(status, 200)
         profile_id = saved["id"]
@@ -147,6 +147,7 @@ class WorkbenchTest(unittest.TestCase):
         ])
         self.assertEqual(self.call("/api/profile", {
             "id": profile_id, "kind": "openai", "name": "My OpenAI",
+            "endpoint": "https://other.example/v1",
         })[0], 200)
         self.assertEqual(self.call("/api/profile", {
             "id": profile_id, "kind": "compatible", "name": "Custom",
