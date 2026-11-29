@@ -1,3 +1,4 @@
+import argparse
 import hmac
 import json
 import os
@@ -8,6 +9,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -437,6 +439,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run Kali AI Workbench.")
+    parser.add_argument("--open-browser", action="store_true", help="Open the dashboard after startup.")
+    args = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
-        print(f"Dashboard  {ORIGIN}/#key={LOGIN}", flush=True)
+        dashboard_url = f"{ORIGIN}/#key={LOGIN}"
+        print(f"Dashboard  {dashboard_url}", flush=True)
+        if args.open_browser:
+            threading.Thread(target=webbrowser.open, args=(dashboard_url,), daemon=True).start()
         server.serve_forever()

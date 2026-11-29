@@ -4,17 +4,17 @@ A local dashboard for a Kali VMware guest. It combines a chatbot, maintenance re
 
 ## Run inside the Kali VM
 
-Use your normal Kali user account.
+Run this in Kali with your normal user account once this GitHub repository is public.
 
 ```bash
-sudo apt update
-sudo apt install python3-venv
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python server.py
+git clone https://github.com/tyron40/kali-ai-workbench.git && cd kali-ai-workbench && ./start.sh
 ```
 
-Open the dashboard URL printed in the terminal. If your browser is on the Windows host, forward port 8765 with the SSH command below and open the same URL there. Keep the startup URL private. Restarting the server issues a new session and clears device pairings, pending approvals, and task output. Profiles and audit entries survive restarts.
+The launcher creates a local Python environment, installs the dependency on first run, and opens the GUI in Kali's default browser. Public downloads require no GitHub login. For a private repository, GitHub access is required.
+
+If Kali lacks Git or Python's virtual environment package, run `sudo apt install git python3-venv` first. For future launches, run `cd ~/kali-ai-workbench && ./start.sh`. To update an existing download, run `git pull --ff-only` from inside the project folder.
+
+Keep the terminal open and use the printed dashboard URL if the browser does not open automatically. If your browser is on the Windows host, forward port 8765 with the SSH command below and open the same URL there. Keep the startup URL private. Restarting the server issues a new session and clears device pairings, pending approvals, and task output. Profiles and audit entries survive restarts.
 
 ## Save another chatbot API
 
