@@ -1,4 +1,18 @@
-# Kali AI Workbench
+# KaliVibe Studio
+
+A redesigned local AI workspace for Kali Linux, inspired by [AimanMadan/KaliVibe](https://github.com/AimanMadan/KaliVibe) (upstream checkout `69bbd269f86c499955f58918e60790ec5826350d`). Studio uses the existing Workbench's local diagnostics and provider backend, not the upstream unrestricted shell agent. Its assistant runs supported real maintenance actions and shows command results. Neither API keys nor a chatbot account are needed for built-in offline checks.
+
+## Start Studio on your Kali VM
+
+```bash
+git clone --branch kalivibe-gui https://github.com/tyron40/kali-ai-workbench.git kalivibe-studio
+cd kalivibe-studio
+./start.sh
+```
+
+Open `http://127.0.0.1:8765/` inside the VM if the dedicated desktop window does not launch. Run as a normal user. Configure OpenAI, Ollama or a compatible provider from **AI providers** to use model-backed requests. The server is local-only; the Studio interface uses the existing bounded action runner. Install actions require confirmation. Upstream KaliVibe's CLI remains a separate project.
+
+# Underlying Workbench documentation
 
 A local dashboard for a Kali VMware guest. It combines a chatbot, maintenance results, a live screen panel, consent-based PC pairing, and an activity log.
 
@@ -7,12 +21,12 @@ A local dashboard for a Kali VMware guest. It combines a chatbot, maintenance re
 Run this in Kali with your normal user account once this GitHub repository is public.
 
 ```bash
-git clone https://github.com/tyron40/kali-ai-workbench.git && cd kali-ai-workbench && ./start.sh
+git clone --branch kalivibe-gui https://github.com/tyron40/kali-ai-workbench.git kalivibe-studio && cd kalivibe-studio && ./start.sh
 ```
 
 The launcher creates a local Python environment, installs the dependency on first run, and opens the GUI in a dedicated Chromium app window on the Kali desktop. Public downloads require no GitHub login. For a private repository, GitHub access is required.
 
-Install the desktop prerequisites with `sudo apt install git python3-venv chromium` if they are missing. Run the launcher as your regular Kali user from a terminal inside the graphical desktop. Use `./start.sh --open-browser` to launch it in your default browser. For future launches, run `cd ~/kali-ai-workbench && ./start.sh`. To update an existing download, run `git pull --ff-only` from inside the project folder.
+Install the desktop prerequisites with `sudo apt install git python3-venv chromium` if they are missing. Run the launcher as your regular Kali user from a terminal inside the graphical desktop. Use `./start.sh --open-browser` to launch it in your default browser. For future launches, run `cd ~/kalivibe-studio && ./start.sh`. To update an existing download, run `git pull --ff-only` from inside the project folder.
 
 Keep the terminal open while using the desktop window. Press Ctrl+C in that terminal to stop the backend. The dashboard opens directly at `http://127.0.0.1:8765/` without a sign-in. The dashboard port grants local access to the Workbench, so keep it on loopback and use only the separate screen-sharing port for sharing PCs. Restarting the server clears device pairings, pending approvals, and task output. Profiles and audit entries survive restarts.
 

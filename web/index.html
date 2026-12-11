@@ -1,27 +1,45 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kali AI Workbench</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
-<body>
-<header class="top"><div class="brand"><span class="mark">K</span><div>Kali AI Workbench<small>Local workspace</small></div></div>
-<button id="settings" class="quiet">Provider settings</button></header>
+<meta name="theme-color" content="#11111a"><title>KaliVibe Studio</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script></head>
+<body class="vibe">
+<aside class="sidebar">
+  <a class="brand" href="#home"><span class="mark">K<span>.</span></span><div>KaliVibe<small>STUDIO / LOCAL AI</small></div></a>
+  <div class="nav-caption">WORKSPACE</div>
+  <nav aria-label="Workspace"><a href="#home" class="nav-item active"><span>◈</span> Overview</a><a href="#agent" class="nav-item"><span>✦</span> AI assistant</a><a href="#results" class="nav-item"><span>▣</span> Task output</a><a href="#saved" class="nav-item"><span>▤</span> Saved reports</a><a href="#connections" class="nav-item"><span>◎</span> Devices</a></nav>
+  <div class="nav-caption">PREFERENCES</div>
+  <button id="settings" class="nav-item"><span>⚙</span> AI providers</button>
+  <div class="local-card"><span class="indicator" id="connectionLight"></span><div><strong id="connectionLabel">Connecting…</strong><small id="machineLabel">Local workstation</small></div></div>
+  <div class="sidebar-foot">KALIVIBE STUDIO <span>v1.0</span></div>
+</aside>
+<div class="shell" id="home">
+<header class="top"><div class="breadcrumb">Workspace <span>/</span> <strong>Overview</strong></div><div class="top-right"><span class="tag"><i></i> Local workspace</span><button id="clearChat" class="quiet">＋ New conversation</button></div></header>
 <main>
-<section class="intro"><h1>Command center</h1><p>Ask for a maintenance task, review its output, or connect a screen.</p></section>
+<section class="intro"><div class="eyebrow"><span></span> YOUR PERSONAL LINUX WORKSPACE</div><h1>Make your terminal<br class="desktop-break"> feel <em>effortless.</em></h1><p>Ask your agent a question, run a local system check, and understand the results — all in one place.</p><div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit orbit-three"></div><div class="orb">✦</div><span class="spark s1">+</span><span class="spark s2">✧</span><span class="spark s3">+</span></div></section>
+<div class="stats" aria-label="Workspace overview">
+<article><span class="stat-icon violet">✦</span><div><small>Agent mode</small><strong id="modeStat">Offline</strong></div></article>
+<article><span class="stat-icon green">◉</span><div><small>Task status</small><strong id="taskStat">Ready</strong></div></article>
+<article><span class="stat-icon blue">▤</span><div><small>Saved reports</small><strong id="reportStat">—</strong></div></article>
+<article><span class="stat-icon orange">◎</span><div><small>Paired devices</small><strong id="deviceStat">—</strong></div></article>
+</div>
+<div class="section-label"><h2>Agent workspace</h2><span>LOCAL SYSTEM TOOLS · REVIEWABLE OUTPUT</span></div>
 <div class="workspace">
-<section class="panel chat"><div class="panel-head"><h2>Assistant</h2><select id="provider" aria-label="Chatbot provider"><option value="">Offline shortcuts</option></select></div>
-<div id="conversation" aria-live="polite"><div class="bubble assistant">What would you like to do on this Kali machine?</div></div>
-<div class="suggestions"><button data-task="health check">Health check</button><button data-task="disk space">Disk space</button><button data-task="memory">Memory</button><button data-task="failed services">Failed services</button><button data-task="network interfaces">Local interfaces</button></div>
-<form id="chat"><input id="message" required maxlength="4000" aria-label="Task" placeholder="Ask for a task…"><button>Send ↑</button></form>
+<section id="agent" class="panel chat"><div class="panel-head"><div class="panel-title"><span class="panel-symbol">✦</span><div><h2>KaliVibe assistant</h2><small>Ask in plain language</small></div></div><select id="provider" aria-label="Chatbot provider"><option value="">Offline shortcuts</option></select></div>
+<div id="conversation" aria-live="polite"><div class="bubble assistant">Hi! I'm your KaliVibe assistant. I can check this machine's disk space, memory, system health and more. Select a quick action or ask me what you need.</div></div>
+<div class="suggestions"><span>QUICK ACTIONS</span><button data-task="health check">✚ Health check</button><button data-task="disk space">▤ Disk space</button><button data-task="memory">◈ Memory</button><button data-task="failed services">◉ Failed services</button><button data-task="network interfaces">◎ Local interfaces</button></div>
+<form id="chat"><input id="message" required maxlength="4000" aria-label="Task" placeholder="What would you like to check?"><button aria-label="Send message">Send ↑</button></form>
+<div class="composer-note">Runs on your Linux machine · Package installs require approval</div>
 </section>
-<section class="panel results"><div class="panel-head"><h2>Results</h2><div class="tabs"><button id="outputTab" aria-pressed="true">Output</button><button id="screenTab" aria-pressed="false">Screen</button></div></div>
-<div id="outputPane"><div class="result-bar"><span id="status">Ready</span><span id="runtime"></span><button id="stop" class="quiet" hidden>Stop task</button><button id="download" class="quiet" hidden>Download</button></div><pre id="output">Task output will appear here.</pre></div>
+<section id="results" class="panel results"><div class="panel-head"><div class="panel-title"><span class="panel-symbol terminal-symbol">›_</span><div><h2>Task output</h2><small>Real command results</small></div></div><div class="tabs"><button id="outputTab" aria-pressed="true">Output</button><button id="screenTab" aria-pressed="false">Screen</button></div></div>
+<div id="outputPane"><div class="result-bar"><span id="status">Ready</span><span id="runtime"></span><button id="stop" class="quiet" hidden>Stop</button><button id="download" class="quiet" hidden>↓ Save</button></div><div class="terminal-top"><i></i><i></i><i></i><span>LOCAL SESSION</span></div><pre id="output">Ready to run a task.
+
+Choose an action in the assistant to view real output from this machine.</pre></div>
 <div id="screenPane" hidden><p id="screenNote">Select a sharing device below.</p><img id="screen" alt="Live shared screen" hidden></div></section>
-<section class="panel"><div class="panel-head"><h2>Connected devices</h2></div><div class="body">
-<form id="pair"><input id="deviceName" maxlength="80" placeholder="Device name" aria-label="Device name" required><button>Create pairing link</button></form><label class="desktop">Optional remote desktop URL<input id="desktop" type="url" placeholder="https://your-remote-desktop.example/vnc.html"></label>
-<div id="invite" hidden><p>On the connected PC, open this link after setting up the SSH forward described in the README.</p><input id="link" readonly aria-label="Pairing link"><button id="copy" class="quiet">Copy link</button></div>
-<ul id="devices" class="records"></ul></div></section>
-<section class="panel"><div class="panel-head"><h2>Activity</h2></div><ul id="events" class="records body"></ul><div class="panel-head"><h2>Saved results</h2></div><ul id="reports" class="records body"></ul></section>
-</div></main>
+<section id="connections" class="panel"><div class="panel-head"><div class="panel-title"><span class="panel-symbol">◎</span><div><h2>Connected devices</h2><small>Consent-based screen sharing</small></div></div></div><div class="body">
+<form id="pair"><input id="deviceName" maxlength="80" placeholder="Device name" aria-label="Device name" required><button>Create pairing link</button></form><label class="desktop">Optional remote desktop URL<input id="desktop" type="url" placeholder="https://your-desktop.example/vnc.html"></label>
+<div id="invite" hidden><p>On the connected PC, open this link after setting up the SSH forward described in the README.</p><input id="link" readonly aria-label="Pairing link"><button id="copy" class="quiet">Copy link</button></div><ul id="devices" class="records"></ul></div></section>
+<section id="saved" class="panel"><div class="panel-head"><div class="panel-title"><span class="panel-symbol">▤</span><div><h2>Saved reports</h2><small>Reopen previous task output</small></div></div></div><ul id="reports" class="records body"></ul><div class="panel-head"><h2>Recent activity</h2></div><ul id="events" class="records body"></ul></section>
+</div><footer class="foot">KaliVibe Studio <span>Built for your local Linux VM. Stay in control.</span></footer></main></div>
 <dialog id="profiles"><div class="panel-head"><h2>Chatbot providers</h2><button id="close" class="quiet" aria-label="Close">✕</button></div>
 <div class="body"><p>Connect with an OpenAI API key, use a local Ollama model, or add a custom provider.</p><ul id="profileList" class="records"></ul>
 <form id="profile"><input type="hidden" name="id"><label>Provider type<select name="kind"><option value="openai">OpenAI (API key only)</option><option value="compatible">Custom OpenAI-compatible API</option><option value="ollama">Local Ollama</option></select></label><label>Profile name<input name="name" required maxlength="120" placeholder="My chatbot"></label>

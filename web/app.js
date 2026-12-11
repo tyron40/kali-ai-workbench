@@ -4,6 +4,22 @@ let previousRequest = "";
 let device = null;
 let screenUrl = null;
 let noticeTimer;
+let lastState = null;
+function updateIndicators(state) {
+    lastState = state;
+    byId('connectionLight').className = 'indicator online';
+    byId('connectionLabel').textContent = 'Machine connected';
+    byId('machineLabel').textContent = state.host;
+    byId('reportStat').textContent = state.reports.length;
+    byId('deviceStat').textContent = state.devices.length;
+    byId('modeStat').textContent = byId('provider').value ? 'AI selected' : 'Offline';
+}
+function connectionError(error) {
+    byId('connectionLight').className = 'indicator offline';
+    byId('connectionLabel').textContent = 'Disconnected';
+    byId('machineLabel').textContent = 'Check the local server';
+    notify(error.message);
+}
 
 async function request(path, body) {
     const options = body === undefined ? {} : {
@@ -59,7 +75,7 @@ function panel(screen) {
 async function refresh() {
     const state = await request('state');
     const provider = byId('provider');
-    const selected = provider.value || localStorage.getItem('workbench-provider');
+    const selected = localStorage.getItem('workbench-provider') ?? provider.value;
     provider.replaceChildren(new Option('Offline shortcuts', ''),
         ...state.profiles.map(([id, name, , , kind]) => new Option(kind === "ollama" ? name + " · local" : name, id)));
     provider.value = state.profiles.some(([id]) => id === selected) ? selected : '';
@@ -100,6 +116,7 @@ async function refresh() {
         row(new Date(time * 1000).toLocaleTimeString() + ' · ' + action + ' · ' + detail)));
     if (!state.events.length) byId('events').append(row('No activity yet'));
     byId('runtime').textContent = state.host;
+    updateIndicators(state);
     byId('reports').replaceChildren(...state.reports.map(([id, time, action, status]) =>
         row(action + ' · ' + status + ' · ' + new Date(time * 1000).toLocaleString(),
             button('Open', async () => {
@@ -126,6 +143,7 @@ function bubble(role, message) {
 
 async function send(message) {
     if (!message.trim() || byId('chat').querySelector('button').disabled) return;
+    if (job) { notify('Wait for the active task or stop it first.'); return; }
     const submit = byId('chat').querySelector('button');
     submit.disabled = true;
     bubble('user', message);
@@ -162,6 +180,7 @@ async function showJob(id, cancellable = true) {
     job = id;
     panel(false);
     byId('status').textContent = 'Running';
+    byId('taskStat').textContent = 'Running';
     byId('output').textContent = 'Waiting for the command to finish…';
     byId('stop').hidden = !cancellable;
     byId('download').hidden = true;
@@ -181,6 +200,8 @@ async function updateJob() {
     byId('stop').hidden = true;
     byId('download').hidden = false;
     job = null;
+    byId('taskStat').textContent = result.status;
+    bubble('assistant', 'Task finished: ' + result.status + '. Review the real command output in the Task output panel.');
     await refresh();
 }
 
@@ -247,13 +268,28 @@ byId('chat').onsubmit = event => {
 for (const shortcut of document.querySelectorAll('[data-task]')) {
     shortcut.onclick = () => send(shortcut.dataset.task);
 }
-byId('provider').onchange = event => localStorage.setItem('workbench-provider', event.target.value);
+byId('provider').onchange = event => {
+    localStorage.setItem('workbench-provider', event.target.value);
+    if (lastState) updateIndicators(lastState);
+};
+byId('clearChat').onclick = () => {
+    if (job || byId('chat').querySelector('button').disabled) return notify('Finish the current task first.');
+    previousRequest = '';
+    byId('conversation').replaceChildren();
+    bubble('assistant', 'New conversation started. What would you like to check?');
+    byId('message').focus();
+};
+for (const item of document.querySelectorAll('nav .nav-item')) {
+    item.addEventListener('click', () => {
+        document.querySelectorAll('nav .nav-item').forEach(link => link.classList.toggle('active', link === item));
+    });
+}
 byId('outputTab').onclick = () => panel(false);
 byId('screenTab').onclick = () => { panel(true); updateScreen().catch(error => notify(error.message)); };
 byId('stop').onclick = () => request('stop', {id: job}).catch(error => notify(error.message));
 byId('download').onclick = () => {
     const link = document.createElement('a');
-    link.download = 'kali-task-output.txt';
+    link.download = 'kalivibe-task-output.txt';
     link.href = URL.createObjectURL(new Blob([byId('output').textContent], {type: 'text/plain'}));
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -317,7 +353,7 @@ byId('copy').onclick = () => navigator.clipboard.writeText(byId('link').value)
     .then(() => notify('Pairing link copied.')).catch(() => byId('link').select());
 
 async function boot() {
-    await refresh();
+    try { await refresh(); } catch (error) { connectionError(error); }
     const poll = async () => {
         try {
             await updateJob();
@@ -327,8 +363,8 @@ async function boot() {
     };
     setTimeout(poll, 650);
     setInterval(() => {
-        if (!byId('profiles').open) refresh().catch(() => {});
+        if (!byId('profiles').open) refresh().catch(connectionError);
     }, 4000);
 }
 resetProfile();
-boot().catch(error => notify(error.message));
+boot().catch(connectionError);
