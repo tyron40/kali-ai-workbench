@@ -70,7 +70,7 @@ class Ollama(Provider):
         self.respond({"message": {"content": json.dumps({"reply": "Checking disk", "action": "disk"})}})
 
 
-class WorkbenchTest(unittest.TestCase):
+class KaliVibeStudioTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -81,12 +81,12 @@ class WorkbenchTest(unittest.TestCase):
             port.bind(("127.0.0.1", 0))
             self.share_port = port.getsockname()[1]
         self.origin = f"http://127.0.0.1:{self.port}"
-        self.env = dict(os.environ, WORKBENCH_PORT=str(self.port),
-                        WORKBENCH_SHARE_PORT=str(self.share_port), WORKBENCH_STATE=directory.name)
+        self.env = dict(os.environ, KALIVIBE_PORT=str(self.port),
+                        KALIVIBE_SHARE_PORT=str(self.share_port), KALIVIBE_STATE=directory.name, OPENAI_API_KEY="")
         self.process = self.launch()
 
     def launch(self):
-        process = subprocess.Popen([sys.executable, "server.py"], stdout=subprocess.PIPE,
+        process = subprocess.Popen([sys.executable, "-m", "src.main", "--gui"], stdout=subprocess.PIPE,
                                    text=True, env=self.env)
         self.addCleanup(process.stdout.close)
         self.addCleanup(process.wait)
@@ -112,6 +112,18 @@ class WorkbenchTest(unittest.TestCase):
             return response.status, data, dict(response.getheaders())
         finally:
             conn.close()
+
+    def test_original_environment_config(self):
+        self.process.terminate()
+        self.process.wait()
+        self.env.update(OPENAI_API_KEY="test-secret-should-not-be-returned", LLM_MODEL="test-model")
+        self.process = self.launch()
+        status, state, _ = self.call("/api/state")
+        self.assertEqual(status, 200)
+        self.assertEqual(state["default_profile"], "environment")
+        self.assertEqual(state["profiles"][0][3], "test-model")
+        self.assertNotIn("test-secret", json.dumps(state))
+        self.assertEqual(self.call("/api/delete-profile", {"id": "environment"})[0], 400)
 
     def test_provider_and_task(self):
         provider = ThreadingHTTPServer(("127.0.0.1", 0), Provider)

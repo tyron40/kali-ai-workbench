@@ -75,12 +75,12 @@ function panel(screen) {
 async function refresh() {
     const state = await request('state');
     const provider = byId('provider');
-    const selected = localStorage.getItem('workbench-provider') ?? provider.value;
+    const selected = localStorage.getItem('kalivibe-provider') ?? state.default_profile ?? provider.value;
     provider.replaceChildren(new Option('Offline shortcuts', ''),
         ...state.profiles.map(([id, name, , , kind]) => new Option(kind === "ollama" ? name + " · local" : name, id)));
     provider.value = state.profiles.some(([id]) => id === selected) ? selected : '';
     byId('profileList').replaceChildren(...state.profiles.map(([id, name, endpoint, model, kind]) =>
-        row(name + ' · ' + model, button('Edit', () => {
+        id === 'environment' ? row(name + ' · ' + model + ' (configured in .env)') : row(name + ' · ' + model, button('Edit', () => {
             const form = byId('profile');
             form.reset();
             for (const [key, value] of Object.entries({id, name, endpoint, model, kind})) {
@@ -269,7 +269,7 @@ for (const shortcut of document.querySelectorAll('[data-task]')) {
     shortcut.onclick = () => send(shortcut.dataset.task);
 }
 byId('provider').onchange = event => {
-    localStorage.setItem('workbench-provider', event.target.value);
+    localStorage.setItem('kalivibe-provider', event.target.value);
     if (lastState) updateIndicators(lastState);
 };
 byId('clearChat').onclick = () => {
@@ -331,7 +331,7 @@ byId('profile').onsubmit = async event => {
     try {
         const {id} = await request('profile', Object.fromEntries(new FormData(event.currentTarget)));
         resetProfile();
-        localStorage.setItem('workbench-provider', id);
+        localStorage.setItem('kalivibe-provider', id);
         byId('provider').value = id;
         await refresh();
         notify('Profile saved.');

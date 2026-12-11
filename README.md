@@ -1,111 +1,293 @@
-# KaliVibe Studio
+# KaliVibe Workspace
 
-A redesigned local AI workspace for Kali Linux, inspired by [AimanMadan/KaliVibe](https://github.com/AimanMadan/KaliVibe) (upstream checkout `69bbd269f86c499955f58918e60790ec5826350d`). Studio uses the existing Workbench's local diagnostics and provider backend, not the upstream unrestricted shell agent. Its assistant runs supported real maintenance actions and shows command results. Neither API keys nor a chatbot account are needed for built-in offline checks.
+Your personal graphical Kali Linux workspace, built directly into the original MIT-licensed KaliVibe repository. The graphical interface is now the default entry point. The original source, configuration, terminal CLI, license and documentation remain part of this project.
 
-## Start Studio on your Kali VM
+## Launch the workspace
+
+Run these commands inside your Kali VM as your normal user:
 
 ```bash
-git clone --recurse-submodules --branch kalivibe-gui https://github.com/tyron40/kali-ai-workbench.git kalivibe-studio
-cd kalivibe-studio
+git clone --branch kalivibe-workspace https://github.com/tyron40/kali-ai-workbench.git KaliVibe
+cd KaliVibe
+chmod +x start.sh
 ./start.sh
 ```
 
-Open `http://127.0.0.1:8765/` inside the VM if the dedicated desktop window does not launch. Run as a normal user. Configure OpenAI, Ollama or a compatible provider from **AI providers** to use model-backed requests. The server is local-only; the Studio interface uses the existing bounded action runner. Install actions require confirmation. The original KaliVibe repository is pinned as a Git submodule under `upstream/KaliVibe`, preserving its MIT license and CLI exactly as published. Studio uses the separate local Workbench runner rather than exposing arbitrary shell commands through the dashboard.
+The launcher creates a separate Python environment, installs the GUI dependency on the first run, starts the local server, and opens a dedicated Chromium window if available. Otherwise visit **http://127.0.0.1:8765/** inside the VM. Install `python3-venv` or Chromium with your system package manager if missing. Start again with `./start.sh`.
 
-# Underlying Workbench documentation
+The assistant supports real, local maintenance tasks (system info, disk, RAM, local network interfaces, package health, failed services, and multi-step health reports). No API key is needed for these offline checks. To ask arbitrary natural-language questions, use **AI providers** to configure OpenAI, a compatible API or local Ollama; the workspace also automatically reads the original project's `OPENAI_API_KEY` and `LLM_MODEL` environment settings or `.env`. The GUI agent lives in `src/agent/studio.py` and uses a bounded action runner rather than exposing the unrestricted original shell interface through HTTP. Package installation requires approval. The original command-line program remains accessible separately.
 
-A local dashboard for a Kali VMware guest. It combines a chatbot, maintenance results, a live screen panel, consent-based PC pairing, and an activity log.
+The sidebar provides saved reports, task output, provider settings, consent-based screen sharing and workspace status. Reports and vault settings are stored locally under `~/.local/share/kalivibe-studio`. The service is bound to loopback only. GUI tests: `python -m unittest -v test_studio` in the GUI environment. Set `KALIVIBE_PORT`, `KALIVIBE_SHARE_PORT` or `KALIVIBE_STATE` to customize the local server.
 
-## Run inside the Kali VM
+## Original KaliVibe project
 
-Run this in Kali with your normal user account once this GitHub repository is public.
+The following documentation is retained from [AimanMadan/KaliVibe](https://github.com/AimanMadan/KaliVibe), commit `69bbd269f86c499955f58918e60790ec5826350d`. The original entry point now requires `--cli` to explicitly select the legacy terminal mode. The original project requires Python 3.13+ and `uv sync`; the GUI launcher has a separate lightweight environment.
+
+# KaliVibe 🎧💻
+
+**KaliVibe** is an autonomous security agent that runs natively on **Kali Linux**.
+
+Think of it as an AI-powered sidekick for security professionals — one that remembers where it is, what it's done, and can execute real commands on your system.
+
+> 🖥️ **Important:** Run KaliVibe in a **virtual machine**. The LLM has unrestricted shell access — protect your primary machine.
+
+---
+
+## ✨ Features
+
+- **🔄 Persistent Shell** — Unlike standard LLM tools, KaliVibe maintains state across commands.
+- **🎨 Rich TUI** — Terminal UI with panels, markdown rendering, and loading spinners.
+- **🛡️ Safe File I/O** — Dedicated tools for reading and writing files, avoiding bash escaping nightmares.
+- **🧹 Sanitized Output** — Automatically strips ANSI escape codes and bracketed paste markers for clean LLM context.
+- **⚡ Timeout Protection** — Commands that hang (like `nc -lvnp`) are auto-interrupted after 30 seconds.
+- **🔌 MCP-Powered** — Uses the Model Context Protocol for standardized tool communication.
+
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+| Requirement | Version | Notes |
+|-------------|---------|-------|
+| **Virtual Machine** | — | **Highly recommended** for safety |
+| Python | 3.13+ | Required |
+| uv | Latest | Python package manager |
+| OpenAI API Key | — | For LLM access |
+| Node.js/npm | 18+ | Optional, for MCP Inspector debugging |
+
+> ⚠️ **Run in a VM!** KaliVibe gives the LLM full shell access. Always use a virtual machine with snapshots.
+
+### Installation
 
 ```bash
-git clone --recurse-submodules --branch kalivibe-gui https://github.com/tyron40/kali-ai-workbench.git kalivibe-studio && cd kalivibe-studio && ./start.sh
+# 1. Clone the repository
+git clone https://github.com/AimanMadan/KaliVibe.git
+cd KaliVibe
+
+# 2. Configure your secrets
+cp .env.example .env
+# Edit .env with your OPENAI_API_KEY and preferred LLM_MODEL
+
+# 3. Install dependencies
+uv sync
 ```
 
-The launcher creates a local Python environment, installs the dependency on first run, and opens the GUI in a dedicated Chromium app window on the Kali desktop. Public downloads require no GitHub login. For a private repository, GitHub access is required.
+### Running the Agent
 
-Install the desktop prerequisites with `sudo apt install git python3-venv chromium` if they are missing. Run the launcher as your regular Kali user from a terminal inside the graphical desktop. Use `./start.sh --open-browser` to launch it in your default browser. For future launches, run `cd ~/kalivibe-studio && ./start.sh`. To update an existing download, run `git pull --ff-only` from inside the project folder.
-
-Keep the terminal open while using the desktop window. Press Ctrl+C in that terminal to stop the backend. The dashboard opens directly at `http://127.0.0.1:8765/` without a sign-in. The dashboard port grants local access to the Workbench, so keep it on loopback and use only the separate screen-sharing port for sharing PCs. Restarting the server clears device pairings, pending approvals, and task output. Profiles and audit entries survive restarts.
-
-## Save another chatbot API
-
-1. Open **Provider settings**.
-2. Choose **OpenAI (API key only)** and paste your API key. Leave the model blank to use GPT-4.1 mini. For a custom OpenAI-compatible provider, enter its base URL and any required API key. Leave the model blank to use the first model listed by its API, or enter a chat model ID if its list is unavailable or starts with a non-chat model.
-3. Save the profile to select it in **Assistant**. You can edit multiple profiles, switch between them, or delete them.
-4. Try “Show me the available disk space on this machine.”
-
-Hosted profiles use OpenAI-compatible Chat Completions. Native endpoints with a different request format require a compatible gateway. Hosted endpoints use HTTPS. Each request sends the current message and task instructions to the selected provider. The server processes each turn independently.
-
-API keys are encrypted at rest with Fernet and kept out of frontend responses. The database and vault key are stored together in a private state directory, by default `~/.local/share/kali-workbench`. Back up both if you need to migrate profiles. Anyone who obtains the database and its key can decrypt the saved secrets.
-
-## Run a local model offline
-
-1. Install [Ollama](https://ollama.com/download) on Kali or your Windows host. While online, download a model with `ollama pull qwen2.5:1.5b`, or use a model you already have.
-2. Disable Ollama cloud features on the machine running Ollama. Set `OLLAMA_NO_CLOUD=1` for its service or set `"disable_ollama_cloud": true` in its `~/.ollama/server.json`, then restart Ollama. See the [Ollama local FAQ](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
-3. In **Provider settings**, choose **Local Ollama**. With Ollama running in Kali, leave the address blank to use `http://127.0.0.1:11434`. Click **Find installed models**, optionally choose a model, and save the profile. A blank model uses the first installed model in alphabetical order.
-4. Select the profile in **Assistant**. Try “Check disk space and show me the result.” After the software and model are downloaded, this works without internet access or an API key.
-
-If Ollama is running on the Windows VMware host, keep it bound to its default loopback address. From Windows, run the following SSH reverse forward to the Kali guest and keep it open. The Workbench still uses `http://127.0.0.1:11434` from inside Kali. The model runs on Windows and the selected maintenance action runs inside Kali.
-
-```sh
-ssh -N -R 127.0.0.1:11434:127.0.0.1:11434 kali@KALI_VM_IP
+```bash
+uv run python -m src.main --cli
 ```
 
-Local model inference can be slow on a CPU. Use a smaller model if startup or responses exceed the three-minute request timeout. Package installs still need the necessary packages available from APT or its cache.
+You'll see:
+```
+Booting KaliVibe...
+╭─────────────╮
+│ [System]    │
+│ Agent       │
+│ online.     │
+│ Type /exit, │
+│ /quit, or   │
+│ /stop to    │
+│ quit.       │
+╰─────────────╯
 
-## Tasks
-
-| Ask for | Result |
-| --- | --- |
-| system info | OS and kernel details |
-| disk space | Filesystem capacity |
-| memory | RAM and swap |
-| failed services | Failed systemd units |
-| system warnings | Recent warnings visible to your Linux user |
-| storage devices | Local block devices and mount points |
-| network interfaces | Local interface names and addresses |
-| uptime | Time since boot and load averages |
-| package health | Local dpkg package consistency audit |
-| package jq | Installed and candidate package versions |
-| install jq | Confirmation for an allowlisted package install |
-
-Offline mode uses the phrases above directly. A saved provider can interpret natural language and select a supported action. Actions run as structured argument lists inside the Kali guest. The Results panel shows the exit status and command output and can download that output as text. Read-only processes can be stopped. Installs require a separate confirmation and existing non-interactive authorization for the specific package operation. If sudo denies authorization, the result shows the error. The app itself runs as your normal user.
-
-### Multi-step reports
-
-- **Health check** runs OS, uptime, disk, memory, failed-services, and package-health checks.
-- **Storage report** shows filesystem capacity and local block devices.
-- **Service report** shows failed services and recent warnings visible to the current Linux user.
-
-The Results panel identifies the machine running the commands and shows each completed step as it runs. Local SQLite storage keeps the 20 latest task results, including any diagnostic data printed in the output. Open them from **Saved results** after a restart.
-
-The Workbench uses its own implementation. [TelescaAntonio/kali-ai](https://github.com/TelescaAntonio/kali-ai) and [Yeriahz/ai-security-lab](https://github.com/Yeriahz/ai-security-lab) were design references for a guest-local control interface and VM isolation.
-
-## Share a connected PC screen
-
-The Workbench server listens only on loopback. Enable an authenticated SSH service on the Kali VM and use a network where the PC can reach that service, such as VMware host-only networking. On the sharing PC, open PowerShell or Terminal and keep this connection running, replacing the username and VM address.
-
-```sh
-ssh -N -L 127.0.0.1:8766:127.0.0.1:8766 kali@KALI_VM_IP
+User> _
 ```
 
-1. In the dashboard, enter the PC name and click **Create pairing link**.
-2. On the sharing PC, open the generated URL in a desktop browser with screen-sharing support.
-3. Click **Choose screen** and approve the desired window, tab, or display in the browser.
-4. In the dashboard, click **View**. Either side can end the screen session. The PC can click **Stop sharing** and the operator can click **Revoke**.
+---
 
-The live panel is view-only and refreshes periodically. It keeps only the latest frame in memory and does not record video. Stop sharing before passing a device to another user. Pairing links are bearer credentials and remain usable until revoked or the server restarts.
+## 🏗 Architecture
 
-For interactive keyboard and mouse control, enter an optional URL to an already configured, authenticated remote desktop client such as noVNC. **Control** opens it in a separate tab. Authorization and termination for that remote session are handled by the remote desktop service. Revoking the Workbench pairing ends the Workbench screen feed. The connected PC shares its screen only after someone chooses a capture source.
 
-## Project layout
+<img width="367" height="610" alt="image" src="https://github.com/user-attachments/assets/317e5095-9a1a-407d-87ff-80b9ea69d375" />
 
-- `server.py` serves the dashboard, provider profiles, audited task runner, and screen pairing API.
-- `web/` contains the dashboard, screen-share consent page, and browser code.
-- `requirements.txt` contains the vault dependency.
-- `test_workbench.py` exercises the HTTP API with a fake chatbot and disposable state directory.
 
-Run the verification suite from the project root with `.venv/bin/python -m unittest -v`. To change the operator port or state directory, set `WORKBENCH_PORT`, `WORKBENCH_SHARE_PORT`, or `WORKBENCH_STATE` before startup. The Workbench is designed as a single-operator local application.
+
+### Project Structure
+
+```
+KaliVibe/
+├── src/
+│   ├── main.py              # Entry point
+│   ├── config/
+│   │   └── settings.py      # Centralized config & secrets
+│   ├── agent/
+│   │   └── llm.py           # OpenAI client + reasoning loop
+│   ├── mcp_server/
+│   │   └── server.py        # FastMCP tools (execute, read, write)
+│   ├── terminal/
+│   │   └── session.py       # Persistent pexpect bash session
+│   └── tui/
+│       ├── __init__.py      # TUI module exports
+│       └── console.py       # Rich-based terminal UI
+├── .env.example             # Environment template
+├── pyproject.toml           # Project metadata & deps
+└── README.md
+```
+
+---
+
+## 🛠 Available Tools
+
+KaliVibe exposes three MCP tools to the LLM:
+
+| Tool | Description |
+|------|-------------|
+| `execute_command` | Run any bash command in a persistent terminal |
+| `read_file` | Safely read file contents (avoids `cat` issues) |
+| `write_file` | Write content to files (avoids escaping issues) |
+
+---
+
+## ⚙️ Configuration
+
+Edit `.env` to customize behavior:
+
+```env
+# Required
+OPENAI_API_KEY=sk-your-api-key-here
+
+# Optional (defaults shown)
+LLM_MODEL=gpt-4o
+```
+
+### Supported Models
+
+Any OpenAI-compatible model:
+- `gpt-4o` (recommended)
+- `gpt-4o-mini`
+- `gpt-4-turbo`
+- `o1-preview` / `o1-mini`
+
+---
+
+## 📖 Usage Examples
+
+### Basic Interaction
+
+```
+User> what's my current directory and what's here?
+
+[KaliVibe]: Let me check that for you.
+⚙️  [Executing]: execute_command({'command': 'pwd && ls -la'})
+📄 [Result]:
+/home/kali
+total 32
+drwxr-xr-x 4 kali kali 4096 Feb 26 10:00 .
+drwxr-xr-x 3 root root 4096 Feb 25 09:00 ..
+-rw-r--r-- 1 kali kali  220 Feb 25 09:00 .bash_logout
+...
+
+[KaliVibe]: You're in `/home/kali`. I can see the default home directory contents.
+```
+
+### Security Enumeration
+
+```
+User> check what ports are listening and what processes are running them
+
+[KaliVibe]: I'll enumerate the listening ports and their associated processes.
+⚙️  [Executing]: execute_command({'command': 'ss -tlnp'})
+...
+```
+
+### File Operations
+
+```
+User> create a simple nmap scan script in /tmp/
+
+[KaliVibe]: I'll create that for you.
+⚙️  [Executing]: write_file({'filepath': '/tmp/scan.sh', 'content': '#!/bin/bash\n# Basic nmap scanner\ntarget=$1\nnmap -sV -sC $target\n'})
+📄 [Result]: Successfully wrote 89 characters to '/tmp/scan.sh'.
+
+[KaliVibe]: Done! Make it executable with `chmod +x /tmp/scan.sh`.
+```
+
+---
+
+## 🔧 Development
+
+### Setup Development Environment
+
+```bash
+# Install with dev dependencies
+uv sync
+
+# Run linting
+uv run ruff check src/
+
+# Format code
+uv run ruff format src/
+```
+
+### Debugging with MCP Inspector
+
+```bash
+npx @modelcontextprotocol/inspector uv run python -m src.mcp_server.server
+```
+
+---
+
+## ⚠️ Security Considerations
+
+**KaliVibe executes real commands on your system.** The LLM has full shell access.
+
+### 🖥️ Run in a Virtual Machine (Highly Recommended)
+
+KaliVibe gives an AI unrestricted shell access. For your safety:
+
+- **ALWAYS run in a VM** (VirtualBox, VMware, Parallels, etc.)
+- Use snapshots so you can revert if something goes wrong
+- Isolate the VM from your host network if possible
+- Never run on your primary/production machine
+
+### Additional Precautions
+
+- **Review commands** before letting the agent run unattended
+- **Never expose** the agent to untrusted inputs or networks
+- **Audit logs** regularly if using in production environments
+
+---
+
+## 🗺 Roadmap
+
+- [x] Rich TUI with panels and markdown rendering
+- [ ] Web dashboard for session monitoring
+- [ ] Multi-terminal support
+- [ ] Command logging & replay
+- [ ] Restricted mode with command allowlists
+- [ ] Integration with other LLM providers (Anthropic, local models)
+
+---
+
+## 🤝 Contributing
+
+Contributions are welcome! Please read our [Contributing Guide](docs/CONTRIBUTING.md) for details.
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+---
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+---
+
+## 🙏 Acknowledgments
+
+- [Model Context Protocol](https://modelcontextprotocol.io/) - For the excellent tooling standard
+- [OpenAI](https://openai.com/) - For the powerful LLM API
+- [pexpect](https://pexpect.readthedocs.io/) - For robust terminal handling
+- [Rich](https://github.com/Textualize/rich) - For beautiful terminal formatting
+
+---
+
+<p align="center">
+  <strong>Built with 💜 for the security community</strong>
+</p>
