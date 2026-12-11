@@ -1,0 +1,3 @@
+[submodule "upstream/KaliVibe"]
+	path = upstream/KaliVibe
+	url = https://github.com/AimanMadan/KaliVibe.git

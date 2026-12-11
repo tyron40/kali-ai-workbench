@@ -5,12 +5,12 @@ A redesigned local AI workspace for Kali Linux, inspired by [AimanMadan/KaliVibe
 ## Start Studio on your Kali VM
 
 ```bash
-git clone --branch kalivibe-gui https://github.com/tyron40/kali-ai-workbench.git kalivibe-studio
+git clone --recurse-submodules --branch kalivibe-gui https://github.com/tyron40/kali-ai-workbench.git kalivibe-studio
 cd kalivibe-studio
 ./start.sh
 ```
 
-Open `http://127.0.0.1:8765/` inside the VM if the dedicated desktop window does not launch. Run as a normal user. Configure OpenAI, Ollama or a compatible provider from **AI providers** to use model-backed requests. The server is local-only; the Studio interface uses the existing bounded action runner. Install actions require confirmation. Upstream KaliVibe's CLI remains a separate project.
+Open `http://127.0.0.1:8765/` inside the VM if the dedicated desktop window does not launch. Run as a normal user. Configure OpenAI, Ollama or a compatible provider from **AI providers** to use model-backed requests. The server is local-only; the Studio interface uses the existing bounded action runner. Install actions require confirmation. The original KaliVibe repository is pinned as a Git submodule under `upstream/KaliVibe`, preserving its MIT license and CLI exactly as published. Studio uses the separate local Workbench runner rather than exposing arbitrary shell commands through the dashboard.
 
 # Underlying Workbench documentation
 
@@ -21,7 +21,7 @@ A local dashboard for a Kali VMware guest. It combines a chatbot, maintenance re
 Run this in Kali with your normal user account once this GitHub repository is public.
 
 ```bash
-git clone --branch kalivibe-gui https://github.com/tyron40/kali-ai-workbench.git kalivibe-studio && cd kalivibe-studio && ./start.sh
+git clone --recurse-submodules --branch kalivibe-gui https://github.com/tyron40/kali-ai-workbench.git kalivibe-studio && cd kalivibe-studio && ./start.sh
 ```
 
 The launcher creates a local Python environment, installs the dependency on first run, and opens the GUI in a dedicated Chromium app window on the Kali desktop. Public downloads require no GitHub login. For a private repository, GitHub access is required.
